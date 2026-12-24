@@ -137,15 +137,15 @@ for f in A.places:
     b = open(f, "rb").read()
     try: txt = b.decode("utf-8-sig")
     except UnicodeDecodeError: txt = b.decode("cp950", "replace")
-    R = [{(a or "").strip().lower(): (v or "").strip() if isinstance(v, str) else "" for a, v in r.items()} for r in csv.DictReader(io.StringIO(txt))]
+    R = [{(a or "").strip().lower().replace("_", ""): (v or "").strip() if isinstance(v, str) else "" for a, v in r.items()} for r in csv.DictReader(io.StringIO(txt))]
     print("地名檔", f, len(R), list(R[0]) if R else ""); rows_ += R
 tw = None
-found = collections.defaultdict(list); byname = collections.defaultdict(list)
+found = collections.defaultdict(list); byname = collections.defaultdict(list); novil = []
 areakey = {fold(k): k for k in want}
 for r in rows_:
     x, y = r.get("x") or r.get("longitude"), r.get("y") or r.get("latitude")
     try: x, y = float(x), float(y)
-    except (TypeError, ValueError): continue
+    except (TypeError, ValueError): novil.append(r); continue
     if x > 1000:
         if tw is None:
             from pyproj import Transformer
@@ -158,11 +158,14 @@ for r in rows_:
         k = keys[h[0]]
     if not near(k, x, y): continue
     T_ = {f: q for f, q in want[k].items()}
-    for i, col in enumerate(("place_name", "another_name")):
+    for i, col in enumerate(("placename", "anothername")):
         for n in re.split(r"[、,，;；/()（） ]+", r.get(col, "")):
             q = T_.get(fold(n))
             if q: found[k, q].append((x, y))
-if rows_: put(found, "內政部地名", False)
+            if len(n) > 1: byname[k].append((fold(n), (x, y)))
+if rows_:
+    n0 = len(pts); put(found, "內政部地名", False)
+    if len(rows_) > 10000 and len(pts) - n0 < 200: sys.exit("內政部地名幾乎沒對上，欄位可能又改了，停止更新")
 
 if A.villages:
     V = json.load(open(A.villages, encoding="utf-8")); g0 = V["objects"]["villages"]["geometries"]
@@ -182,6 +185,24 @@ if A.villages:
             for c in (f + "村", f + "里", f, m and m[1]):
                 if c in vc[k]: found[k, r].append(vc[k][c]); break
     put(found, "村里", True)
+    # 只有村里、沒有座標的街道類地名
+    found = collections.defaultdict(list)
+    for r in novil:
+        k = areakey.get(fold(r.get("county", "") + "/" + r.get("town", "")))
+        q = k and todo(k).get(fold(r.get("placename", "")))
+        c = k and vc[k].get(fold(r.get("village", "")))
+        if q and c: found[k, q].append(c)
+    put(found, "街道類地名的村里", True)
+
+# 相近的地名：差一個「仔」，或一方是另一方的開頭（內草湖 ↔ 內草湖坑）
+found = collections.defaultdict(list)
+bare = lambda f: re.sub(r"[仔子]", "", f)
+for k in byname:
+    for f, r in todo(k).items():
+        if re.search(r"(路|街|大道|段|巷)$", f): continue
+        P = [p for n, p in byname[k] if bare(n) == bare(f)] or [p for n, p in byname[k] if n.startswith(f) or (len(n) > 2 and f.startswith(n))]
+        if P: found[k, r] = P
+put(found, "相近地名", True)
 
 # 同名設施：廟、學校、橋、社區……名稱以地名開頭
 left = {k: todo(k) for k in want}
