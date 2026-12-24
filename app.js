@@ -1,4 +1,4 @@
-import { lookup, split } from "./engine.js?v=13d6035fdd";
+import { lookup, split } from "./engine.js?v=b01a156042";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const memo = {};
@@ -121,6 +121,19 @@ const towns = () => (townsP ??= get("towns.json").then(T => {
 const area = b => (b.getNorth() - b.getSouth()) * (b.getEast() - b.getWest());
 const dark = () => getComputedStyle(document.body).colorScheme === "dark" || document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
 
+// 縮小或飛行途中，畫布一旦蓋不滿畫面（或放大太多而模糊）就立刻重畫
+function keepDrawn(m, rd) {
+  m.on("zoom", () => {
+    if (!rd._bounds || m._animatingZoom || m.getContainer().classList.contains("flying")) return;
+    const k = m.getZoomScale(m.getZoom(), rd._zoom), half = m.getSize().divideBy(2), z = m.getZoom();
+    // 畫布目前在畫面上的範圍
+    const c = m.project(m.getCenter(), z), d = m.project(rd._center, z), size = rd._bounds.getSize().multiplyBy(k / 2);
+    const gap = d.subtract(c);
+    if (k < 2.2 && size.x - Math.abs(gap.x) >= half.x && size.y - Math.abs(gap.y) >= half.y) return;
+    rd._onZoomEnd(); rd._update();
+  });
+}
+
 // ---------- 找郵筒、郵局 ----------
 let map, ready, M = [], me = null, land, popup;
 const COLOR = { 局: "#e08a00", 限: "#d9363d", 限普: "#d9363d", 普: "#13935f" };
@@ -137,7 +150,7 @@ const today = o => { const t = o.h[(new Date(Date.now() + 288e5).getUTCDay() + 6
 function showMap() { return (ready ??= initMap().catch(e => { ready = null; console.error(e); $("mn").textContent = "地圖資料沒有載入成功，請重新整理。"; })); }
 async function initMap() {
   if (!map) {
-    map = L.map("map", { zoomControl: false, renderer: L.canvas({ padding: .3, tolerance: 9 }), minZoom: 6, maxZoom: 19 }).setView([23.75, 120.95], 7);
+    map = L.map("map", { zoomControl: false, renderer: L.canvas({ padding: .5, tolerance: 9 }), minZoom: 6, maxZoom: 19 }).setView([23.75, 120.95], 7);
     map.attributionControl.setPrefix("");
     if (!framed) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).once("tileload", () => { map.tiled = true; land?.remove(); }).addTo(map); // 內嵌預覽會擋外部圖磚，此時只畫行政區
   }
@@ -152,6 +165,7 @@ async function initMap() {
   cityChanged(); filter(false);
   map.on("moveend", () => { drawPins(); drawList(); });
   map.on("zoomend", resize);
+  keepDrawn(map, map.options.renderer);
   if (!framed && navigator.geolocation) $("near").hidden = false;
 }
 function paintMap() { land?.eachLayer(l => l.setStyle({ weight: 1, color: dark() ? "#35433c" : "#c5d0ca", fillColor: dark() ? "#18201c" : "#ffffff", fillOpacity: 1 })); }
@@ -334,7 +348,7 @@ function count(p) {
 let gready;
 function showGame() { return (gready ??= initGame().catch(e => { gready = null; console.error(e); $("say").textContent = "資料沒有載入成功，請重新整理。"; })); }
 async function initGame() {
-  gm ??= L.map("gmap", { preferCanvas: true, zoomControl: false, zoomSnap: .25, minZoom: 5, maxZoom: 17, attributionControl: true }).setView([23.8, 121], 7);
+  gm ??= L.map("gmap", { renderer: L.canvas({ padding: .5 }), zoomControl: false, zoomSnap: .25, minZoom: 5, maxZoom: 17, attributionControl: true }).setView([23.8, 121], 7);
   if (!framed && !gtile) gtile = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).on("tileload", () => { if (!tileOK) { tileOK = true; paint(); } });
   gm.attributionControl.setPrefix("");
   gm.off("moveend", gnames).on("moveend", gnames).off("zoomend", thin).on("zoomend", thin);
@@ -350,6 +364,7 @@ async function initGame() {
   gcoast = L.polyline(gT.coast, { interactive: false, smoothFactor: .5 });
   gdots = L.layerGroup().addTo(gm); glab = L.layerGroup().addTo(gm);
   while (code && !count(code).some(Boolean)) code = code.slice(0, -1);
+  keepDrawn(gm, gm.options.renderer);
   drawGame();
 }
 // 街道粗細：碼數越少、看得越遠就越細；4 碼時太密，不分虛實線
@@ -420,7 +435,7 @@ async function drawGame() {
   } else labs = [...hitT].sort((x, y) => area(y.big) - area(x.big)).map(t => [t.big.getCenter(), t.name]);
   gdots.clearLayers(); streetLines = []; $("glist").innerHTML = "";
   gm.invalidateSize({ pan: false });
-  const fly = (b, z = 16) => { if (gLast === (gLast = b.toBBoxString() + code.length)) gnames(); else gm.flyToBounds(b, { duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : .8, paddingTopLeft: [18, Math.min($("gcard").offsetHeight, gm.getSize().y * .44) + 20], paddingBottomRight: [18, 24], maxZoom: z }); };
+  const fly = (b, z = 16) => { if (gLast === (gLast = b.toBBoxString() + code.length)) return gnames(); glab.clearLayers(); gm.flyToBounds(b, { duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : .8, paddingTopLeft: [18, Math.min($("gcard").offsetHeight, gm.getSize().y * .44) + 20], paddingBottomRight: [18, 24], maxZoom: z }); };
   if (box && code.length <= 3) fly(box);
   if (code.length < 3) return;
   let S, citiesD;
@@ -514,7 +529,7 @@ if ("serviceWorker" in navigator && !framed) navigator.serviceWorker.register("s
 
 // ---------- 自動更新 ----------
 // 打開或切回來時比對版本，有新版就重新載入。輸入的地址與區號都會保留。
-const VERSION = "13d6035fdd";
+const VERSION = "b01a156042";
 async function checkVersion() {
   if (framed || document.hidden) return;
   try {
