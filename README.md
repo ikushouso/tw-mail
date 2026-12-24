@@ -16,7 +16,7 @@
 
 ## 更新資料
 
-GitHub Actions 每月自動執行 `scripts/update.sh`，資料有變才提交。也可以在 Actions 分頁手動執行。測試：`npm test`。
+GitHub Actions 每月自動執行 `scripts/update.sh`，資料有變才提交。也可以在 Actions 分頁手動執行。測試：`npm test`。改了 `index.html`、`app.js` 或 `engine.js` 之後，先執行 `node scripts/stamp.mjs` 再提交，已安裝的 App 才會自動更新。
 
 ## 資料來源與限制
 

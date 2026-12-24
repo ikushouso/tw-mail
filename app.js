@@ -1,4 +1,4 @@
-import { lookup, split } from "./engine.js";
+import { lookup, split } from "./engine.js?v=13d6035fdd";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const memo = {};
@@ -510,4 +510,21 @@ addEventListener("hashchange", () => { route(); scrollTo(0, 0); });
 try { const q = localStorage.getItem("q"); if (q) $("q").value = q; } catch {}
 route(); search();
 get("index.json").then(i => ($("ver").textContent = `3+3 資料 ${i.zip6Date}，郵筒資料 ${i.mailboxDate}（${i.mailboxes.toLocaleString()} 處）${i.offices ? `，郵局資料 ${i.officeDate}（${i.offices.toLocaleString()} 處）` : ""}。`)).catch(() => {});
-if ("serviceWorker" in navigator && !framed) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !framed) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+
+// ---------- 自動更新 ----------
+// 打開或切回來時比對版本，有新版就重新載入。輸入的地址與區號都會保留。
+const VERSION = "13d6035fdd";
+async function checkVersion() {
+  if (framed || document.hidden) return;
+  try {
+    const r = await fetch("version.txt?t=" + Date.now(), { cache: "no-store" }), v = r.ok ? (await r.text()).trim() : "";
+    if (!/^\w{10}$/.test(v) || v === VERSION || sessionStorage.getItem("tried") === v) return;
+    sessionStorage.setItem("tried", v); // 同一版只試一次，避免一直重載
+    await Promise.all(["./", "app.js?v=" + v, "engine.js?v=" + v].map(u => fetch(u, { cache: "reload" })));
+    if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return addEventListener("focusout", () => location.reload(), { once: true });
+    location.reload();
+  } catch {}
+}
+checkVersion();
+document.addEventListener("visibilitychange", checkVersion);
