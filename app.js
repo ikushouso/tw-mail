@@ -337,7 +337,7 @@ async function initGame() {
   gm ??= L.map("gmap", { preferCanvas: true, zoomControl: false, zoomSnap: .25, minZoom: 5, maxZoom: 17, attributionControl: true }).setView([23.8, 121], 7);
   if (!framed && !gtile) gtile = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).on("tileload", () => { if (!tileOK) { tileOK = true; paint(); } });
   gm.attributionControl.setPrefix("");
-  gm.off("moveend", gnames).on("moveend", gnames);
+  gm.off("moveend", gnames).on("moveend", gnames).off("zoomend", thin).on("zoomend", thin);
   [G, gT] = await Promise.all([get("codes.json"), towns(), get("index.json")]);
   gshape = {};
   for (const t of gT) gshape[t.key] = L.polygon(t.poly, { smoothFactor: .5 }).addTo(gm).on("click", () => {
@@ -351,6 +351,17 @@ async function initGame() {
   gdots = L.layerGroup().addTo(gm); glab = L.layerGroup().addTo(gm);
   while (code && !count(code).some(Boolean)) code = code.slice(0, -1);
   drawGame();
+}
+// 街道粗細：碼數越少、看得越遠就越細；4 碼時太密，不分虛實線
+let streetLines = [];
+function thin() {
+  const z = gm.getZoom(), few = code.length === sys(), many = code.length === 4;
+  let w = z < 12.5 ? .8 : z < 13.5 ? 1.1 : z < 14.5 ? 1.7 : z < 15.5 ? 2.4 : 3.2;
+  w = few ? Math.max(2.2, w * 1.3) : many ? w : Math.max(1.1, w * 1.15);
+  for (const l of streetLines) {
+    if (l.spot) l.setStyle({ weight: many ? 1 : 1.5 }).setRadius(few ? 5 : many ? 2.5 : 3.5);
+    else l.setStyle({ weight: w, opacity: many ? .8 : .9, dashArray: l.whole || many ? null : `${(w * 1.6).toFixed(1)} ${(w * 2 + 1.5).toFixed(1)}` });
+  }
 }
 function paint() {
   // 沒輸入：只有輪廓；1 碼：縣市界；2 碼起：鄉鎮市區界
@@ -407,7 +418,7 @@ async function drawGame() {
     for (const t of code ? hitT : []) { const w = area(t.big), p = t.big.getCenter(), o = (c[t.city] ??= [0, 0, 0]); o[0] += p.lat * w; o[1] += p.lng * w; o[2] += w; }
     labs = Object.entries(c).sort((x, y) => y[1][2] - x[1][2]).map(([n, [y, x, w]]) => [L.latLng(y / w, x / w), n]);
   } else labs = [...hitT].sort((x, y) => area(y.big) - area(x.big)).map(t => [t.big.getCenter(), t.name]);
-  gdots.clearLayers(); $("glist").innerHTML = "";
+  gdots.clearLayers(); streetLines = []; $("glist").innerHTML = "";
   gm.invalidateSize({ pan: false });
   const fly = (b, z = 16) => { if (gLast === (gLast = b.toBBoxString() + code.length)) gnames(); else gm.flyToBounds(b, { duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : .8, paddingTopLeft: [18, Math.min($("gcard").offsetHeight, gm.getSize().y * .44) + 20], paddingBottomRight: [18, 24], maxZoom: z }); };
   if (box && code.length <= 3) fly(box);
@@ -441,14 +452,15 @@ async function drawGame() {
   let B = null; const tags = [];
   for (const [at, whole] of [...draw].sort((x, y) => x[1] - y[1])) {
     const g = S.get(at), c = dk ? "#62cf9b" : "#0b7a4e";
-    if (g.lines.length) L.polyline(g.lines, { weight: whole ? 4.5 : 3.5, color: c, opacity: whole ? .9 : .75, dashArray: whole ? null : "2 7", interactive: false }).addTo(gdots);
-    if (g.point) L.circleMarker(g.point, { radius: 6, color: dk ? "#121715" : "#fff", weight: 2, fillColor: c, fillOpacity: 1, ...(g.guess && { color: c, fillColor: dk ? "#121715" : "#fff" }), interactive: false }).addTo(gdots);
+    if (g.lines.length) { const l = L.polyline(g.lines, { color: c, interactive: false, smoothFactor: 1 }); l.whole = whole; streetLines.push(l); }
+    if (g.point) { const l = L.circleMarker(g.point, { radius: 6, color: dk ? "#121715" : "#fff", weight: 2, fillColor: c, fillOpacity: 1, ...(g.guess && { color: c, fillColor: dk ? "#121715" : "#fff" }), interactive: false }); l.spot = true; streetLines.push(l); }
     B = B ? B.extend(g.b) : L.latLngBounds(g.b.getSouthWest(), g.b.getNorthEast());
     tags.push([g.mid, g.name, g.len]);
   }
-  if (tags.length) labs = tags.sort((x, y) => y[2] - x[2]);
+  thin(); for (const l of streetLines) l.addTo(gdots);
+  if (tags.length) labs = tags.sort((x, y) => y[2] - x[2]).slice(0, code.length === 4 ? 10 : 60);
   const lost = new Set(hits.filter(h => !h.at).map(h => h.road)).size;
-  $("say").insertAdjacentHTML("beforeend", draw.size
+  if (code.length > 4 || !draw.size) $("say").insertAdjacentHTML("beforeend", draw.size
     ? `<br><span class="dim">${[...draw.values()].some(v => !v) ? "實線是整條，虛線是只有部分門牌" : "線是街道"}${[...draw.keys()].some(k => S.get(k).point && !S.get(k).guess) ? "，圓點是地名位置" : ""}${[...draw.keys()].some(k => S.get(k).guess) ? "，空心圓是推估的大略位置" : ""}${lost ? `。另有 ${lost} 個名稱地圖上查不到` : ""}</span>`
     : `<br><span class="dim">這些名稱在街道地圖資料裡都找不到，只能標出整個鄉鎮市區</span>`);
   $("glist").innerHTML = `<table>${hits.slice(0, 120).map(h => `<tr${h.at ? ` data-z="${esc(h.at)}"` : ""}>${full ? "" : `<td>${h.zip}</td>`}<td>${esc(h.road)} <span class="dim">${esc(h.scope)}${!h.at ? "・未標出" : S.get(h.at).guess ? "・大略位置" : ""}</span>${h.bulk ? `<br><span style="color:var(--red)">${esc(h.bulk)}</span>` : ""}${/按址/.test(h.note) ? `<br><span class="dim">不按址投遞</span>` : ""}</td></tr>`).join("")}</table>${hits.length > 120 ? `<p class="dim">只列前 120 筆，再輸入一碼可以縮小。</p>` : ""}`;
