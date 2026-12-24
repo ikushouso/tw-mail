@@ -216,18 +216,50 @@ $("lt").onclick = () => { const o = $("boxl").classList.toggle("open"); $("lt").
 $("mc").onchange = () => { me = null; cityChanged(); filter(); };
 $("ma").onchange = () => { me = null; filter(); };
 let mqT; $("mq").oninput = () => { clearTimeout(mqT); mqT = setTimeout(() => M.length && filter(), 350); };
-let dot;
-$("near").onclick = () => {
-  $("near").textContent = "定位中…";
-  const done = () => ($("near").textContent = "離我最近");
-  navigator.geolocation.getCurrentPosition(p => {
-    done(); $("mc").value = ""; $("mq").value = ""; cityChanged(); filter(false);
-    me = L.latLng(p.coords.latitude, p.coords.longitude);
-    dot?.remove(); dot = L.circleMarker(me, { radius: 8, color: "#fff", weight: 3, fillColor: "#1a73e8", fillOpacity: 1, interactive: false }).addTo(map);
-    map.setView(me, 16);
-    map.once("dragstart", () => { me = null; });
-  }, () => { done(); toast("拿不到你的位置，請允許瀏覽器定位"); }, { enableHighAccuracy: true, timeout: 10000 });
+// 位置只留在記憶體裡，不存檔也不送出。已經允許定位的人，一打開就先讀好；還沒允許的，等按下按鈕才問。
+let dot, here = null, hereAt = 0, asking = null;
+const locate = () => (asking ??= new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => {
+  here = L.latLng(p.coords.latitude, p.coords.longitude); hereAt = Date.now(); ok(here);
+}, no, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 })).finally(() => (asking = null)));
+async function preload() {
+  if (framed || !navigator.geolocation || document.hidden || Date.now() - hereAt < 60000) return;
+  try { if ((await navigator.permissions.query({ name: "geolocation" })).state === "granted") await locate(); } catch {}
+}
+preload();
+document.addEventListener("visibilitychange", preload);
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+function putDot(ll) {
+  if (dot) dot.setLatLng(ll);
+  else dot = L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: 1000, icon: L.divIcon({ className: "here", iconSize: [18, 18] }) }).addTo(map);
+}
+function flyHome(ll) {
+  me = ll; putDot(ll); map.closePopup();
+  const z = Math.max(map.getZoom(), 16);
+  if (calm.matches) { map.setView(ll, z); return; }
+  // 飛行途中先淡掉小點，到了再出現
+  const box = map.getContainer(), end = () => box.classList.remove("flying");
+  if (z - map.getZoom() > 1) box.classList.add("flying");
+  map.once("moveend", end); setTimeout(end, 3500);
+  map.flyTo(ll, z, { duration: Math.min(2.4, .8 + (z - map.getZoom()) * .17) });
+}
+$("near").onclick = async () => {
+  if (!M.length) return;
+  if ($("mc").value || $("mq").value) { $("mc").value = ""; $("mq").value = ""; cityChanged(); filter(false); }
+  map.off("dragstart", forget); map.once("dragstart", forget);
+  const old = here;
+  if (old) flyHome(old); else $("near").textContent = "定位中…";
+  if (old && Date.now() - hereAt < 20000) return;
+  try {
+    const ll = await locate();
+    if (!old) flyHome(ll);
+    else if (me && map.distance(old, ll) > 25) { // 背景更新後位置有變，平移過去
+      const go = () => { if (me) { me = ll; putDot(ll); map.panTo(ll, { duration: .6 }); } };
+      map.getContainer().classList.contains("flying") ? map.once("moveend", () => setTimeout(go, 50)) : go();
+    }
+  } catch { if (!old) toast("拿不到你的位置，請允許瀏覽器定位"); }
+  $("near").textContent = "離我最近";
 };
+function forget() { me = null; }
 
 // ---------- 淺色、深色 ----------
 $("theme").onclick = () => {
