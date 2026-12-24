@@ -179,7 +179,7 @@ function info(m) {
   const nav = `<a href="${gmap(m)}" target="_blank" rel="noopener">用 Google 地圖導航</a>`, where = esc((m[7] ? m[7] + " " : "") + m[3] + m[4]);
   if (m[2] !== "局") return `<b>${esc(m[5] || m[6])}</b><br>${where}<br>${KIND[m[2]] || ""}<br>${nav}`;
   const o = m[9], w = week(o.h), bk = o.b && week(o.b);
-  return `<b>${esc(m[5])}</b><br>${where}${esc(m[6])}${w.length ? `<br>${bk ? "郵務：" : ""}${w.map(esc).join("<br>")}` : ""}${bk ? `<br>儲匯：${bk.map(esc).join("<br>")}` : ""}${o.n ? `<br><span class="dim">${esc(o.n)}</span>` : ""}${o.tel ? `<br>${esc(o.tel)}` : ""}<br>${nav}`;
+  return `<b>${esc(m[5])}</b><br>${where}${esc(m[6])}${w.length ? `<br>${bk ? "郵務：" : ""}${w.map(esc).join("<br>")}` : ""}${bk ? `<br>儲匯：${bk.map(esc).join("<br>")}` : ""}${o.n ? `<br><span class="dim">${o.n.split(/<br ?\/?>/).filter(Boolean).map(esc).join("<br>")}</span>` : ""}${o.tel ? `<br>${esc(o.tel)}` : ""}<br>${nav}`;
 }
 function openAt(m) { popup = L.popup({ offset: [0, map.getZoom() >= PIN ? -16 : -2], autoPanPaddingTopLeft: [12, 120], maxWidth: 270 }).setLatLng([m[0], m[1]]).setContent(info(m)).openOn(map); }
 
