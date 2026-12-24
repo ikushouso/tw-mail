@@ -17,6 +17,12 @@ jobs:
         with: {node-version: 22}
       - name: 郵遞區號與郵筒
         run: scripts/update.sh
+      - name: 郵局（中華郵政全國營業據點）
+        run: |
+          curl -fsSL --retry 3 https://data.gov.tw/api/v2/rest/dataset/5950 -o /tmp/5950.json
+          url=$(python3 -c "import json,re;print(re.search(r'\"resourceDownloadUrl\":\s*\"([^\"]+)', json.dumps(json.load(open('/tmp/5950.json'))))[1])")
+          curl -fsSL --retry 3 -A "Mozilla/5.0" "$url" -o /tmp/5950.csv
+          python3 scripts/build_offices.py /tmp/5950.csv
       - name: 街道（OpenStreetMap，Geofabrik 台灣每日檔）
         run: |
           pip install --break-system-packages -q osmium shapely numpy pyproj

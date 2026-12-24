@@ -1,6 +1,6 @@
 // 程式與頁面：先上網拿最新，沒網路才用快取。資料：先給快取，背景更新。
-const C = "tw-mail-2";
-self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(["./", "app.js", "engine.js", "vendor/menpai.js", "vendor/leaflet.js", "vendor/leaflet.css", "vendor/leaflet.markercluster.js", "data/index.json"])).then(() => self.skipWaiting())));
+const C = "tw-mail-3";
+self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(["./", "app.js", "engine.js", "vendor/menpai.js", "vendor/leaflet.js", "vendor/leaflet.css", "data/index.json"])).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("tw-mail-") && x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);

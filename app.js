@@ -6,7 +6,7 @@ const get = f => (memo[f] ??= fetch(`data/${f}`).then(r => { if (!r.ok) throw Er
 const loadCity = s => get(`zip/${s}.json`);
 const boxes = z => esc(z.slice(0, 3)) + (z.length > 3 ? `<em>${esc(z.slice(3))}</em>` : "");
 const gmap = m => `https://www.google.com/maps/search/?api=1&query=${m[8] ? encodeURIComponent(m[3] + m[4] + m[5]) : m[0] + "," + m[1]}`;
-const KIND = { 限普: "限時、普通", 普: "普通", 限: "限時" };
+const KIND = { 局: "郵局", 限普: "限時、普通", 普: "普通", 限: "限時" };
 let toastT;
 function toast(t) { const e = $("toast"); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (e.hidden = true), 1800); }
 async function copy(t) {
@@ -60,7 +60,7 @@ async function fillMailboxes() {
     e.innerHTML = `<details><summary>${L.length ? `${esc(r)}上的郵筒（${road.length}）` : `${esc(a)}的郵筒（${A.length}）`}</summary>${L.map(item).join("")}<button type="button" data-go="${esc([c, a, L[0] && !L[0][8] ? L[0].slice(0, 2) : ""].join("|"))}">在地圖上看</button></details>`;
   }
 }
-const item = m => `<div class="item"><span class="mb k-${esc(m[2])}"></span><button type="button" ${m[8] ? "" : `data-at="${m[0]},${m[1]}"`}>${esc((/^\d/.test(m[5]) ? m[6] : "") + m[5] || m[6])}<br><span class="dim">${m[8] ? "座標待確認・" : ""}${esc(m[3] + m[4])}・${KIND[m[2]] || "信筒"}${m.d != null ? "・" + (m.d < 1000 ? Math.round(m.d / 10) * 10 + " 公尺" : (m.d / 1000).toFixed(1) + " 公里") : ""}</span></button><a href="${gmap(m)}" target="_blank" rel="noopener">導航</a></div>`;
+const item = m => `<div class="item">${m[2] === "局" ? ENV : `<span class="mb k-${esc(m[2])}"></span>`}<button type="button" ${m[8] ? "" : `data-at="${m[0]},${m[1]}"`}>${esc((/^\d/.test(m[5]) ? m[6] : "") + m[5] || m[6])}<br><span class="dim">${m[8] ? "座標待確認・" : ""}${esc(m[3] + m[4])}・${m[2] === "局" ? esc(today(m[9])) : KIND[m[2]] || "信筒"}${m.d != null ? "・" + (m.d < 1000 ? Math.round(m.d / 10) * 10 + " 公尺" : (m.d / 1000).toFixed(1) + " 公里") : ""}</span></button><a href="${gmap(m)}" target="_blank" rel="noopener">導航</a></div>`;
 
 let run = 0;
 async function search() {
@@ -92,9 +92,10 @@ document.addEventListener("click", async e => {
   await showMap();
   if (g) { const [c, a, ll] = g.dataset.go.split("|"); setFilter(c, a); if (ll) map.setView(ll.split(","), 17); }
   else {
-    const ll = p.dataset.at.split(",").map(Number), k = marks.find(x => x.m[0] === ll[0] && x.m[1] === ll[1]);
-    if (k && !group.hasLayer(k)) setFilter("", "");
-    if (k) group.zoomToShowLayer(k, () => k.openPopup()); else map.setView(ll, 17);
+    const ll = p.dataset.at.split(",").map(Number), m = M.find(x => x[0] === ll[0] && x[1] === ll[1]);
+    $("boxl").classList.remove("open"); map.invalidateSize({ pan: false });
+    map.setView(ll, Math.max(map.getZoom(), 17), { animate: false });
+    if (m) { if (!shown.includes(m)) setFilter("", ""); openAt(m); }
   }
 });
 
@@ -114,75 +115,126 @@ const towns = () => (townsP ??= get("towns.json").then(T => {
 const area = b => (b.getNorth() - b.getSouth()) * (b.getEast() - b.getWest());
 const dark = () => getComputedStyle(document.body).colorScheme === "dark" || document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
 
-// ---------- 找郵筒 ----------
-let map, group, marks = [], ready, M = [], me = null;
+// ---------- 找郵筒、郵局 ----------
+let map, ready, M = [], me = null, land, popup;
+const COLOR = { 局: "#e08a00", 限: "#d9363d", 限普: "#d9363d", 普: "#13935f" };
+const group3 = m => (m[2] === "局" ? "局" : m[2].includes("限") ? "限" : "普");
+const show = { 局: true, 限: true, 普: true };
 const framed = (() => { try { return self !== top; } catch { return true; } })();
-function showMap() { return (ready ??= initMap().catch(e => { ready = null; console.error(e); $("mn").textContent = "郵筒資料沒有載入成功，請重新整理。"; })); }
+const DAY = "一二三四五六日";
+const week = h => { // 相同的日子合併：週一至五 08:30–17:30
+  const o = [];
+  h.forEach((t, i) => { const l = o.at(-1); if (l && l.t === t && l.b === i - 1) l.b = i; else o.push({ t, a: i, b: i }); });
+  return o.filter(x => x.t).map(x => `週${DAY[x.a]}${x.b > x.a ? "至" + DAY[x.b] : ""} ${x.t}`);
+};
+const today = o => { const t = o.h[(new Date(Date.now() + 288e5).getUTCDay() + 6) % 7]; return t ? `今天 ${t}` : "今天休息"; };
+function showMap() { return (ready ??= initMap().catch(e => { ready = null; console.error(e); $("mn").textContent = "地圖資料沒有載入成功，請重新整理。"; })); }
 async function initMap() {
   if (!map) {
-    map = L.map("map", { zoomControl: false, preferCanvas: true, minZoom: 6, maxZoom: 19 }).setView([23.8, 121], 7);
-    if (!framed) { // 內嵌預覽會擋外部圖磚，此時只畫行政區
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
-      
-    }
-    map.on("moveend", drawList);
+    map = L.map("map", { zoomControl: false, renderer: L.canvas({ padding: .3, tolerance: 9 }), minZoom: 6, maxZoom: 19 }).setView([23.75, 120.95], 7);
+    map.attributionControl.setPrefix("");
+    if (!framed) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).once("tileload", () => { map.tiled = true; land?.remove(); }).addTo(map); // 內嵌預覽會擋外部圖磚，此時只畫行政區
   }
-  const [idx, data, T] = await Promise.all([get("index.json"), get("mailboxes.json"), towns()]);
-  M = data;
-  const land = L.layerGroup().addTo(map);
-  if (!framed) setTimeout(() => { if (document.querySelector("#map .leaflet-tile-loaded")) map.removeLayer(land); }, 2500);
-  for (const t of T) L.polygon(t.poly, { weight: 1, color: dark() ? "#35433c" : "#c5d0ca", fillColor: dark() ? "#18201c" : "#ffffff", fillOpacity: 1, interactive: false, smoothFactor: .5 }).addTo(land);
-  const labels = L.layerGroup();
-  for (const t of T) L.marker(t.big.getCenter(), { interactive: false, keyboard: false, icon: L.divIcon({ className: "tl", html: `<span>${esc(t.name)}</span>`, iconSize: [0, 0] }) }).addTo(labels);
-  const lab = () => { const on = map.getZoom() >= 11 && map.hasLayer(land); if (on !== map.hasLayer(labels)) on ? labels.addTo(map) : map.removeLayer(labels); };
-  map.on("zoomend layerremove", e => e.type === "zoomend" || e.layer === land ? lab() : 0);
-  group = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 46, chunkedLoading: true, iconCreateFunction: c => { const n = c.getChildCount(), s = n < 10 ? 30 : n < 100 ? 36 : 44; return L.divIcon({ className: "cl", html: n, iconSize: [s, s] }); } }).addTo(map);
-  marks = M.filter(m => !m[8]).map(m => {
-    const k = L.marker([m[0], m[1]], { title: m[5], icon: L.divIcon({ className: `mb k-${m[2]}`, iconSize: [18, 22], iconAnchor: [9, 22], popupAnchor: [0, -20] }) });
-    k.m = m;
-    k.bindPopup(() => `<b>${esc(m[5] || m[6])}</b><br>${esc((m[7] ? m[7] + " " : "") + m[3] + m[4])}<br>${KIND[m[2]] || ""}<br><a href="${gmap(m)}" target="_blank" rel="noopener">用 Google 地圖導航</a>`);
-    return k;
-  });
+  const [idx, boxes, offices, T] = await Promise.all([get("index.json"), get("mailboxes.json"), get("offices.json").catch(() => []), towns()]);
+  M = [...boxes, ...offices];
+  land = L.layerGroup(T.map(t => L.polygon(t.poly, { interactive: false, smoothFactor: .5 })));
+  if (!map.tiled) land.addTo(map);
+  dots = L.layerGroup().addTo(map); pins = L.layerGroup().addTo(map);
+  paintMap();
   $("mc").innerHTML = `<option value="">全部縣市</option>` + idx.cities.map(c => `<option>${esc(c[0])}</option>`).join("");
   cityChanged(); filter(false);
+  map.on("moveend", () => { drawPins(); drawList(); });
+  map.on("zoomend", resize);
   if (!framed && navigator.geolocation) $("near").hidden = false;
 }
-async function cityChanged(a = "") {
+function paintMap() { land?.eachLayer(l => l.setStyle({ weight: 1, color: dark() ? "#35433c" : "#c5d0ca", fillColor: dark() ? "#18201c" : "#ffffff", fillOpacity: 1 })); }
+function cityChanged(a = "") {
   const c = $("mc").value, n = {};
   for (const m of M) if (m[3] === c) n[m[4]] = (n[m[4]] || 0) + 1;
   $("ma").innerHTML = `<option value="">${c ? "全區" : "先選縣市"}</option>` + Object.keys(n).map(k => `<option value="${esc(k)}">${esc(k)}（${n[k]}）</option>`).join("");
   $("ma").disabled = !c; $("ma").value = a;
 }
-let shown = [], lost = [];
+
+// 遠看是小點，拉近變大，再近換成郵筒、郵局圖案
+const PIN = 16;
+let dots, pins, shown = [], lost = [], circles = [];
+const radius = () => { const z = map.getZoom(); return z <= 8 ? 1.6 : z <= 10 ? 2.2 : z <= 12 ? 3.2 : z <= 13 ? 4.2 : 5.5; };
+function resize() {
+  const near = map.getZoom() >= PIN;
+  near ? dots.remove() : dots.addTo(map);
+  if (!near) { const r = radius(), w = r < 3 ? 0 : 1; for (const c of circles) { c.setRadius(r * (c.m[2] === "局" ? 1.35 : 1)); if (c.options.weight !== w) c.setStyle({ weight: w }); } }
+  drawPins();
+}
+function drawPins() {
+  pins.clearLayers();
+  if (map.getZoom() < PIN) return;
+  const b = map.getBounds().pad(.2);
+  for (const m of shown) if (b.contains([m[0], m[1]])) {
+    const o = m[2] === "局";
+    L.marker([m[0], m[1]], { title: m[5], zIndexOffset: o ? 500 : 0, icon: L.divIcon({ className: o ? "po" : `mb k-${m[2]}`, html: o ? ENV : "", iconSize: o ? [28, 24] : [18, 22], iconAnchor: o ? [14, 24] : [9, 22] }) }).on("click", () => openAt(m)).addTo(pins);
+  }
+}
+const ENV = `<svg viewBox="0 0 28 24" width="28" height="24" aria-hidden="true"><path d="M2 9L14 1l12 8v14H2z" fill="#e08a00" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><rect x="7" y="11" width="14" height="8.500" rx="1" fill="#fff"/><path d="M7.500 12l6.500 4 6.500-4" fill="none" stroke="#e08a00" stroke-width="1.5"/></svg>`;
+function info(m) {
+  const nav = `<a href="${gmap(m)}" target="_blank" rel="noopener">用 Google 地圖導航</a>`, where = esc((m[7] ? m[7] + " " : "") + m[3] + m[4]);
+  if (m[2] !== "局") return `<b>${esc(m[5] || m[6])}</b><br>${where}<br>${KIND[m[2]] || ""}<br>${nav}`;
+  const o = m[9], w = week(o.h), bk = o.b && week(o.b);
+  return `<b>${esc(m[5])}</b><br>${where}${esc(m[6])}${w.length ? `<br>${bk ? "郵務：" : ""}${w.map(esc).join("<br>")}` : ""}${bk ? `<br>儲匯：${bk.map(esc).join("<br>")}` : ""}${o.n ? `<br><span class="dim">${esc(o.n)}</span>` : ""}${o.tel ? `<br>${esc(o.tel)}` : ""}<br>${nav}`;
+}
+function openAt(m) { popup = L.popup({ offset: [0, map.getZoom() >= PIN ? -16 : -2], autoPanPaddingTopLeft: [12, 120], maxWidth: 270 }).setLatLng([m[0], m[1]]).setContent(info(m)).openOn(map); }
+
 function filter(move = true) {
-  const c = $("mc").value, a = $("ma").value, k = $("mk").value, q = plain($("mq").value.trim());
-  shown = marks.filter(({ m }) => (!c || m[3] === c) && (!a || m[4] === a) && m[2].includes(k) && (!q || plain(m[3] + m[4] + m[6] + m[5]).includes(q)));
-  group.clearLayers(); group.addLayers(shown);
-  lost = M.filter(m => m[8] && (!c || m[3] === c) && (!a || m[4] === a) && m[2].includes(k) && (!q || plain(m[3] + m[4] + m[6] + m[5]).includes(q)));
-  $("mn").textContent = shown.length + lost.length ? `符合 ${shown.length.toLocaleString()} 處${lost.length ? `，另有 ${lost.length} 處座標有誤，沒畫在地圖上` : ""}` : "沒有符合的郵筒，換個條件試試";
-  if (move && shown.length) map.fitBounds(L.latLngBounds(shown.map(k => k.getLatLng())).pad(.05), { maxZoom: 17, paddingTopLeft: [10, 125], paddingBottomRight: [10, 20] });
+  const c = $("mc").value, a = $("ma").value, q = plain($("mq").value.trim());
+  const ok = M.filter(m => show[group3(m)] && (!c || m[3] === c) && (!a || m[4] === a) && (!q || plain(m[3] + m[4] + m[6] + m[5]).includes(q)));
+  shown = ok.filter(m => !m[8]); lost = ok.filter(m => m[8]);
+  dots.clearLayers();
+  // 普通 → 限時 → 郵局，重要的畫在上面
+  circles = [...shown].sort((x, y) => "普限局".indexOf(group3(x)) - "普限局".indexOf(group3(y))).map(m => {
+    const k = L.circleMarker([m[0], m[1]], { radius: 2, weight: 0, color: "#fff", fillColor: COLOR[m[2]], fillOpacity: .9, bubblingMouseEvents: false });
+    k.m = m; k.on("click", () => { if (map.getZoom() < 12) map.setView(k.getLatLng(), 14); else openAt(m); }).addTo(dots);
+    return k;
+  });
+  resize();
+  $("mn").textContent = ok.length ? `符合 ${shown.length.toLocaleString()} 處${lost.length ? `，另有 ${lost.length} 處座標有誤，沒畫在地圖上` : ""}` : "沒有符合的，換個條件試試";
+  $("mf").classList.toggle("on", !!c);
+  if (move && shown.length) map.fitBounds(L.latLngBounds(shown.map(m => [m[0], m[1]])).pad(.03), { maxZoom: 17, paddingTopLeft: [10, 110], paddingBottomRight: [10, 20] });
   drawList();
 }
-function setFilter(c, a) { $("mc").value = c; cityChanged(a); $("mk").value = ""; $("mq").value = ""; filter(!!c); }
+function setFilter(c, a) { $("mc").value = c; cityChanged(a); $("mq").value = ""; for (const k in show) show[k] = true; chipsOn(); filter(!!c); }
+function chipsOn() { document.querySelectorAll("#kinds button").forEach(b => b.setAttribute("aria-pressed", show[b.dataset.k])); }
 function drawList() {
-  if (!group) return;
+  if (!dots) return;
   const o = me || map.getCenter();
-  $("lh").textContent = me ? "離我最近" : "離地圖中心最近";
-  const L10 = shown.map(k => ({ k, d: map.distance(o, k.getLatLng()) })).sort((a, b) => a.d - b.d).slice(0, 10);
-  $("list").innerHTML = L10.map(({ k, d }) => { const m = [...k.m]; m.d = d; return item(m); }).join("") + ($("mc").value || $("mq").value ? lost.slice(0, 20).map(item).join("") : "");
+  const N = shown.map(m => [m, map.distance(o, [m[0], m[1]])]).sort((a, b) => a[1] - b[1]).slice(0, 15).map(([m, d]) => { m = [...m]; m.d = d; return m; });
+  $("lh").textContent = (me ? "離我最近" : "離地圖中心最近") + (N[0] ? `：${N[0][5] || N[0][6]}` : "");
+  $("list").innerHTML = N.map(item).join("") + ($("mc").value || $("mq").value ? lost.slice(0, 20).map(item).join("") : "");
 }
+$("kinds").onclick = e => { const b = e.target.closest("[data-k]"); if (!b || !M.length) return; show[b.dataset.k] = !show[b.dataset.k]; chipsOn(); filter(false); };
+$("mf").onclick = () => { const h = ($("fbox").hidden = !$("fbox").hidden); $("mf").setAttribute("aria-expanded", !h); };
+$("lt").onclick = () => { const o = $("boxl").classList.toggle("open"); $("lt").setAttribute("aria-expanded", o); };
 $("mc").onchange = () => { me = null; cityChanged(); filter(); };
-$("ma").onchange = () => { me = null; filter(); }; $("mk").onchange = () => filter(false);
-let mqT; $("mq").oninput = () => { clearTimeout(mqT); mqT = setTimeout(() => marks.length && filter(), 350); };
+$("ma").onchange = () => { me = null; filter(); };
+let mqT; $("mq").oninput = () => { clearTimeout(mqT); mqT = setTimeout(() => M.length && filter(), 350); };
 let dot;
 $("near").onclick = () => {
-  $("mn").textContent = "定位中…";
+  $("near").textContent = "定位中…";
+  const done = () => ($("near").textContent = "離我最近");
   navigator.geolocation.getCurrentPosition(p => {
-    setFilter("", ""); me = L.latLng(p.coords.latitude, p.coords.longitude);
-    dot?.remove(); dot = L.circleMarker(me, { radius: 8, color: "#fff", weight: 3, fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map);
+    done(); $("mc").value = ""; $("mq").value = ""; cityChanged(); filter(false);
+    me = L.latLng(p.coords.latitude, p.coords.longitude);
+    dot?.remove(); dot = L.circleMarker(me, { radius: 8, color: "#fff", weight: 3, fillColor: "#1a73e8", fillOpacity: 1, interactive: false }).addTo(map);
     map.setView(me, 16);
     map.once("dragstart", () => { me = null; });
-  }, () => { $("mn").textContent = "拿不到你的位置，請允許瀏覽器定位，或改用縣市篩選。"; }, { enableHighAccuracy: true, timeout: 10000 });
+  }, () => { done(); toast("拿不到你的位置，請允許瀏覽器定位"); }, { enableHighAccuracy: true, timeout: 10000 });
+};
+
+// ---------- 淺色、深色 ----------
+$("theme").onclick = () => {
+  const t = dark() ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("theme", t); } catch {}
+  document.querySelector("meta[name=theme-color]").content = t === "dark" ? "#121715" : "#ffffff";
+  paintMap(); if (G) drawGame();
 };
 
 // ---------- 縮區號 ----------
@@ -350,5 +402,5 @@ function route() {
 addEventListener("hashchange", () => { route(); scrollTo(0, 0); });
 try { const q = localStorage.getItem("q"); if (q) $("q").value = q; } catch {}
 route(); search();
-get("index.json").then(i => ($("ver").textContent = `3+3 資料 ${i.zip6Date}，郵筒資料 ${i.mailboxDate}（${i.mailboxes.toLocaleString()} 處）。`)).catch(() => {});
+get("index.json").then(i => ($("ver").textContent = `3+3 資料 ${i.zip6Date}，郵筒資料 ${i.mailboxDate}（${i.mailboxes.toLocaleString()} 處）${i.offices ? `，郵局資料 ${i.officeDate}（${i.offices.toLocaleString()} 處）` : ""}。`)).catch(() => {});
 if ("serviceWorker" in navigator && !framed) navigator.serviceWorker.register("sw.js").catch(() => {});

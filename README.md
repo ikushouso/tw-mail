@@ -3,7 +3,7 @@
 一個網頁查完台灣寄信要用的東西，也能裝到手機桌面當 App，離線可用。
 
 - **查地址**：貼上中文地址，得到 3+3 郵遞區號、3+2 舊碼、英文地址。可一次貼很多行。
-- **找郵筒**：全台郵筒地圖，可依縣市、種類、路名篩選，也能找離自己最近的。
+- **找郵筒**：全台郵筒和郵局地圖，可依地區、種類、路名篩選，也能找離自己最近的。郵局有營業時間和電話。
 - **縮區號**：一碼一碼輸入郵遞區號，看地圖逐步縮小。可分享，例如 `#narrow-34`。
 
 ## 放上 GitHub Pages
@@ -26,6 +26,7 @@ GitHub Actions 每月自動執行 `scripts/update.sh`，資料有變才提交。
 | 3+2 舊碼 | 中華郵政 2023 年 8 月版，經 [recca0120/twzipcode](https://github.com/recca0120/twzipcode)（MIT）整理。已停止更新 |
 | 英文地址 | 中華郵政路街中英對照 113/01 版，用 [menpai](https://github.com/sean1093/menpai)（MIT） |
 | 郵筒 | 中華郵政[信筒（箱）設置地點](https://data.gov.tw/dataset/7964)，經 [js-taiwan-mailboxes-map](https://github.com/henryleeworld/js-taiwan-mailboxes-map) 整理 |
+| 郵局 | 中華郵政[全國營業據點](https://data.gov.tw/dataset/5950) |
 | 行政區界 | 內政部，經 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT）整理 |
 | 地名位置（補位） | 內政部[臺灣地區地名資料](https://data.gov.tw/dataset/53677)；仍查不到的用村里、同名設施、郵筒地址推估，畫面以空心圓表示 |
 | 街道底圖、街道線形、地名位置 | © OpenStreetMap 貢獻者（ODbL），`data/streets/` 由 Geofabrik 台灣檔抽取 |

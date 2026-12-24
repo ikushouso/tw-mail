@@ -14,6 +14,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#121715);--page:light-dark(#f6f8f7,#0c100e);--ink:light-dark(#17211c,#e8efeb);--dim:light-dark(#5f6d66,#9aaaa2);--line:light-dark(#dfe6e2,#2b3631);--soft:light-dark(#e9f6ef,#173024);--acc:light-dark(#0b7a4e,#62cf9b);--on:light-dark(#fff,#08150f);--red:light-dark(#c2282f,#ff8f8f);--glass:light-dark(#fffffff0,#121715f0)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+html,body{overscroll-behavior:none}#lb,#gcard{overscroll-behavior:contain}
 [hidden]{display:none!important}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -24,20 +25,22 @@ h2{font-size:18px;line-height:1.35;margin:0 0 6px}p{margin:0 0 8px}.dim{color:va
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<script>{let t="light";try{t=localStorage.getItem("theme")||t}catch{}document.documentElement.dataset.theme=t;document.querySelector("meta[name=theme-color]").content=t==="dark"?"#121715":"#ffffff"}</script>
 </head>
 <body>
 <style>
 header{height:56px;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;position:sticky;top:0;z-index:1500}
 header h1{font-size:17px;font-weight:700;margin:0;display:flex;align-items:center;gap:7px;white-space:nowrap}
 header svg{width:28px;height:28px;flex:none}
+.hr{display:flex;height:100%;align-items:center}#theme{border:0;background:none;padding:0;width:38px;display:grid;place-items:center;color:var(--dim)}
 nav{display:flex;height:100%}
-nav a{display:grid;place-items:center;padding:0 9px;color:var(--dim);text-decoration:none;font-size:15px;border-bottom:2px solid transparent;border-top:2px solid transparent;white-space:nowrap}
+nav a{display:grid;place-items:center;padding:0 7px;color:var(--dim);text-decoration:none;font-size:15px;border-bottom:2px solid transparent;border-top:2px solid transparent;white-space:nowrap}
 nav a[aria-current=page]{color:var(--acc);font-weight:700;border-bottom-color:var(--acc)}
 @media(min-width:700px){nav a{padding:0 18px}}
 </style>
 <header>
   <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 13a6 6 0 0 1 12 0v14H3z" fill="#13935f"/><path d="M17 13a6 6 0 0 1 12 0v14H17z" fill="#d9363d"/><path d="M5.500 13.500h7M19.500 13.500h7" stroke="#fff" stroke-width="2"/></svg>寄信幫手</h1>
-  <nav aria-label="功能"><a href="#address">查地址</a><a href="#mailbox">找郵筒</a><a href="#narrow">縮區號</a></nav>
+  <div class="hr"><nav aria-label="功能"><a href="#address">查地址</a><a href="#mailbox">找郵筒</a><a href="#narrow">縮區號</a></nav><button id="theme" aria-label="切換淺色或深色"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.700"/><path d="M10 2a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button></div>
 </header>
 <main>
 <style>
@@ -78,35 +81,39 @@ footer{max-width:720px;margin:auto;padding:4px 20px 32px;font-size:13px;color:va
 .map{position:absolute;inset:0;background:light-dark(#eef2f4,#0d1417);z-index:0;isolation:isolate}
 .map .leaflet-tile-pane{filter:grayscale(1) contrast(.85) opacity(.55)}
 :root[data-theme=dark] .leaflet-tile-pane{filter:grayscale(1) invert(1) opacity(.4)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .leaflet-tile-pane{filter:grayscale(1) invert(1) opacity(.4)}}
-#map .leaflet-tile-pane{opacity:1}
+#map .leaflet-tile-pane{filter:grayscale(.75) contrast(.95) opacity(.8)}:root[data-theme=dark] #map .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.95) opacity(.6)}
+.leaflet-container .leaflet-control-attribution{background:var(--glass);color:var(--dim);font-size:11px}
 .float{position:absolute;left:10px;right:10px;top:10px;max-width:460px;background:var(--glass);border-radius:14px;box-shadow:0 2px 14px #0a1a1222;padding:12px 14px;z-index:900}
 .panel{background:var(--bg);border-top:1px solid var(--line);z-index:900}
-.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}.filters select{padding:6px 8px;font-size:15px}
+.over{position:absolute;left:10px;right:10px;top:10px;max-width:460px;z-index:900;pointer-events:none}.over>*{pointer-events:auto}
+.sr{display:flex;gap:6px}.sr>*,.fb select{box-shadow:0 1px 8px #0a1a1222}#mq{border-radius:99px;padding-inline:18px}#mf{border-radius:99px;flex:none}#mf.on{color:var(--acc);border-color:var(--acc);font-weight:700}
+.fb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+#kinds{display:flex;gap:6px;margin-top:6px;width:max-content;max-width:100%}#kinds button{min-height:36px;padding:3px 12px 3px 9px;border-radius:99px;font-size:14px;display:flex;align-items:center;gap:6px;box-shadow:0 1px 6px #0a1a1222}#kinds button::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}#kinds [data-k=局]{--c:#e08a00}#kinds [data-k=限]{--c:#d9363d}#kinds [data-k=普]{--c:#13935f}#kinds [aria-pressed=false]{color:var(--dim);text-decoration:line-through}#kinds [aria-pressed=false]::before{background:none;box-shadow:inset 0 0 0 1.5px var(--dim)}
 #near{position:absolute;right:10px;bottom:26px;z-index:900;color:var(--acc);font-weight:700;box-shadow:0 2px 10px #0a1a1222;border-radius:99px}
-#boxl{height:31vh;overflow-y:auto;padding:10px 16px}
-@media(min-width:900px){#mailbox{flex-direction:row}#boxl{height:auto;width:360px;border-top:0;border-left:1px solid var(--line)}}
+#lt{width:100%;border:0;border-radius:0;background:none;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;font-weight:600;font-size:15px}#lh{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lt::after{content:"";flex:none;width:8px;height:8px;border:solid var(--dim);border-width:2px 0 0 2px;transform:rotate(45deg);margin-top:4px}.open #lt::after{transform:rotate(225deg);margin-top:-4px}
+#lb{height:0;overflow-y:auto;padding:0 16px}.open #lb{height:42vh}
+@media(min-width:900px){#mailbox{flex-direction:row}#boxl{width:360px;border-top:0;border-left:1px solid var(--line);display:flex;flex-direction:column}#boxl #lb{height:auto;flex:1}#lt{pointer-events:none}#lt::after{display:none}}
+.po{filter:drop-shadow(0 1px 2px #0005)}.item>svg{width:22px;height:19px}
 .mb{width:16px;height:20px;border-radius:8px 8px 2px 2px;border:1.5px solid #fff;box-shadow:0 1px 3px #0005}
 .k-普{background:#13935f}.k-限{background:#d9363d}.k-限普{background:linear-gradient(90deg,#13935f 50%,#d9363d 50%)}
-.cl{display:grid!important;place-items:center;border-radius:50%;background:var(--glass);color:var(--acc);font:700 13px/1 system-ui;border:1.5px solid var(--acc)}
 .tl{color:var(--ink);font:600 13px/1.2 system-ui,"Noto Sans TC",sans-serif;white-space:nowrap;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 5px var(--bg);pointer-events:none;width:0!important;height:0!important;display:flex!important;justify-content:center;align-items:center}
 .leaflet-popup-content{font:15px/1.5 system-ui,"Noto Sans TC",sans-serif}.leaflet-container{font-family:inherit}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--bg);color:var(--ink)}
-.item{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
 .item button{text-align:left;border:0;padding:2px 0;background:none}
 .item a,.leaflet-popup-content a{color:var(--acc);white-space:nowrap;padding:10px 0;display:inline-block;text-decoration:none;font-weight:600}
-#lh{font-size:15px}
 </style>
 <section id="mailbox" class="app" hidden>
   <div class="stage">
     <div id="map" class="map"></div>
-    <div class="float">
-      <input id="mq" type="search" placeholder="找路名或地標" aria-label="路名或地標">
-      <div class="filters"><select id="mc" aria-label="縣市"></select><select id="ma" aria-label="鄉鎮市區"></select><select id="mk" aria-label="種類"><option value="">限時＋普通</option><option value="限">限時</option><option value="普">普通</option></select></div>
+    <div class="over">
+      <div class="sr"><input id="mq" type="search" placeholder="找路名、地標或郵局" aria-label="路名、地標或郵局"><button id="mf" aria-expanded="false" aria-controls="fbox">地區</button></div>
+      <div id="fbox" class="fb" hidden><select id="mc" aria-label="縣市"></select><select id="ma" aria-label="鄉鎮市區"></select></div>
+      <div id="kinds"><button data-k="局" aria-pressed="true">郵局</button><button data-k="限" aria-pressed="true">可寄限時</button><button data-k="普" aria-pressed="true">只收普通</button></div>
     </div>
     <button id="near" hidden>離我最近</button>
   </div>
-  <div id="boxl" class="panel"><h2 id="lh">離地圖中心最近</h2><p id="mn" class="dim" aria-live="polite"></p><div id="list"></div></div>
+  <div id="boxl" class="panel"><button id="lt" aria-expanded="false" aria-controls="lb"><span id="lh">離地圖中心最近</span></button><div id="lb"><p id="mn" class="dim" aria-live="polite"></p><div id="list"></div><p class="dim">國定假日營業時間可能不同，出門前請先確認。</p></div></div>
 </section>
 
 <style>
@@ -138,12 +145,11 @@ button:disabled{opacity:.35;cursor:default}
 </main>
 <footer><div class="w">
   <p>地址只在你的裝置上處理，不會送出。<span id="ver"></span></p>
-  <p>資料：中華郵政 3+3 郵遞區號、路街中英對照、信筒（箱）設置地點（政府資料開放授權）；街道與地名：© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 貢獻者</a>（ODbL）、內政部臺灣地區地名資料；行政區界：內政部，經 taiwan-atlas 整理；英譯引擎：menpai。3+2 為 2023 年 8 月最後公布的舊碼，中華郵政已停止更新。本站不是中華郵政官方網站。</p>
+  <p>資料：中華郵政 3+3 郵遞區號、路街中英對照、信筒（箱）設置地點、全國營業據點（政府資料開放授權）；街道與地名：© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 貢獻者</a>（ODbL）、內政部臺灣地區地名資料；行政區界：內政部，經 taiwan-atlas 整理；英譯引擎：menpai。3+2 為 2023 年 8 月最後公布的舊碼，中華郵政已停止更新。本站不是中華郵政官方網站。</p>
   <p>「縮區號」的玩法靈感來自 inuro 的日本版 <a href="https://zipcode.inuro.dev/">しぼれ！郵便番号</a>。</p>
 </div></footer>
 <div id="toast" role="status" hidden></div>
 <script src="vendor/leaflet.js"></script>
-<script src="vendor/leaflet.markercluster.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
