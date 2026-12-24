@@ -136,6 +136,7 @@ async function initMap() {
     if (!framed) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).once("tileload", () => { map.tiled = true; land?.remove(); }).addTo(map); // 內嵌預覽會擋外部圖磚，此時只畫行政區
   }
   const [idx, boxes, offices, T] = await Promise.all([get("index.json"), get("mailboxes.json"), get("offices.json").catch(() => []), towns()]);
+  for (const o of offices) for (const k of ["h", "b"]) if (o[9][k]) o[9][k] = o[9][k].map(t => t.replace(/(\d–\d\d:\d\d)(?=\d)/g, "$1、")); // 中午休息，分兩段
   M = [...boxes, ...offices];
   land = L.layerGroup(T.map(t => L.polygon(t.poly, { interactive: false, smoothFactor: .5 })));
   if (!map.tiled) land.addTo(map);
@@ -158,11 +159,11 @@ function cityChanged(a = "") {
 // 遠看是小點，拉近變大，再近換成郵筒、郵局圖案
 const PIN = 16;
 let dots, pins, shown = [], lost = [], circles = [];
-const radius = () => { const z = map.getZoom(); return z <= 8 ? 1.6 : z <= 10 ? 2.2 : z <= 12 ? 3.2 : z <= 13 ? 4.2 : 5.5; };
+const radius = () => { const z = map.getZoom(); return z <= 8 ? 1 : z <= 11 ? 2 : z <= 13 ? 3 : z <= 14 ? 5 : 6; };
 function resize() {
   const near = map.getZoom() >= PIN;
   near ? dots.remove() : dots.addTo(map);
-  if (!near) { const r = radius(), w = r < 3 ? 0 : 1; for (const c of circles) { c.setRadius(r * (c.m[2] === "局" ? 1.35 : 1)); if (c.options.weight !== w) c.setStyle({ weight: w }); } }
+  if (!near) { const r = radius(), w = r < 3 ? 0 : 1; for (const c of circles) { c.setRadius(r + (c.m[2] === "局" && r > 2 ? 1 : 0)); if (c.options.weight !== w) c.setStyle({ weight: w }); } }
   drawPins();
 }
 function drawPins() {
