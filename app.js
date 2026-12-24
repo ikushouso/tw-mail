@@ -229,10 +229,15 @@ function gnames() {
   const used = [], top = $("gcard").offsetHeight + 18, size = gm.getSize();
   for (const [ll, name] of labs) {
     const p = gm.latLngToContainerPoint(ll), w = name.length * 7 + 4;
-    if (p.y < top || p.y > size.y - 14 || p.x < w || p.x > size.x - w) continue;
-    if (used.some(([q, v]) => Math.abs(q.x - p.x) < w + v && Math.abs(q.y - p.y) < 20)) continue;
-    used.push([p, w]);
-    L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "tl", html: `<span>${esc(name)}</span>`, iconSize: [0, 0], iconAnchor: [0, 12] }) }).addTo(glab);
+    // 上、下、右、左依序試，都會重疊才不放
+    for (const [dx, dy] of [[0, -13], [0, 14], [w + 9, 0], [-w - 9, 0]]) {
+      const x = p.x + dx, y = p.y + dy;
+      if (y < top || y > size.y - 12 || x < w || x > size.x - w) continue;
+      if (used.some(q => Math.abs(q[0] - x) < w + q[2] && Math.abs(q[1] - y) < 18)) continue;
+      used.push([x, y, w]);
+      L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "tl", html: `<span>${esc(name)}</span>`, iconSize: [0, 0], iconAnchor: [-dx, -dy] }) }).addTo(glab);
+      break;
+    }
   }
 }
 async function drawGame() {

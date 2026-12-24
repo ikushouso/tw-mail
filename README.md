@@ -27,6 +27,7 @@ GitHub Actions 每月自動執行 `scripts/update.sh`，資料有變才提交。
 | 英文地址 | 中華郵政路街中英對照 113/01 版，用 [menpai](https://github.com/sean1093/menpai)（MIT） |
 | 郵筒 | 中華郵政[信筒（箱）設置地點](https://data.gov.tw/dataset/7964)，經 [js-taiwan-mailboxes-map](https://github.com/henryleeworld/js-taiwan-mailboxes-map) 整理 |
 | 行政區界 | 內政部，經 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT）整理 |
+| 地名位置（補位） | 內政部[臺灣地區地名資料](https://data.gov.tw/dataset/53677)；仍查不到的用村里、同名設施、郵筒地址推估，畫面以空心圓表示 |
 | 街道底圖、街道線形、地名位置 | © OpenStreetMap 貢獻者（ODbL），`data/streets/` 由 Geofabrik 台灣檔抽取 |
 
 - 郵筒的更新速度取決於整理者，新設或撤除的郵筒可能還沒反映。
