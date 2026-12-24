@@ -279,6 +279,7 @@ async function drawGame() {
       const ln = x.scope.match(/^\d+巷(\d+弄)?/)?.[0];
       let at = ln && S.has(key + road + ln) ? key + road + ln : key + road, full = x.scope === (at === key + road ? "全" : ln + "全");
       if (!S.has(at)) { at = key + road.replace(/\d+段$/, ""); full = false; }
+      if (!S.has(at)) for (let q = road.length - 1; q > 2; q--) if (/[路街道段]$/.test(road.slice(0, q)) && S.has(key + road.slice(0, q))) { at = key + road.slice(0, q); break; } // 「中興路2段日新巷」退回中興路2段
       hits.push({ ...x, road: (on.size > 1 ? ar : "") + road, at: S.has(at) ? at : "", full });
     }
   }));
@@ -289,26 +290,26 @@ async function drawGame() {
   for (const [at, whole] of [...draw].sort((x, y) => x[1] - y[1])) {
     const g = S.get(at), c = dk ? "#62cf9b" : "#0b7a4e";
     if (g.lines.length) L.polyline(g.lines, { weight: whole ? 4.5 : 3.5, color: c, opacity: whole ? .9 : .75, dashArray: whole ? null : "2 7", interactive: false }).addTo(gdots);
-    if (g.point) L.circleMarker(g.point, { radius: 6, color: dk ? "#121715" : "#fff", weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(gdots);
+    if (g.point) L.circleMarker(g.point, { radius: 6, color: dk ? "#121715" : "#fff", weight: 2, fillColor: c, fillOpacity: 1, ...(g.guess && { color: c, fillColor: dk ? "#121715" : "#fff" }), interactive: false }).addTo(gdots);
     B = B ? B.extend(g.b) : L.latLngBounds(g.b.getSouthWest(), g.b.getNorthEast());
     tags.push([g.mid, g.name, g.len]);
   }
   if (tags.length) labs = tags.sort((x, y) => y[2] - x[2]);
   const lost = new Set(hits.filter(h => !h.at).map(h => h.road)).size;
   $("say").insertAdjacentHTML("beforeend", draw.size
-    ? `<br><span class="dim">${[...draw.values()].some(v => !v) ? "實線是整條，虛線是只有部分門牌" : "線是街道"}${[...draw.keys()].some(k => S.get(k).point) ? "，圓點是地名的大概位置" : ""}${lost ? `。另有 ${lost} 個名稱地圖上查不到` : ""}</span>`
+    ? `<br><span class="dim">${[...draw.values()].some(v => !v) ? "實線是整條，虛線是只有部分門牌" : "線是街道"}${[...draw.keys()].some(k => S.get(k).point && !S.get(k).guess) ? "，圓點是地名位置" : ""}${[...draw.keys()].some(k => S.get(k).guess) ? "，空心圓是推估的大略位置" : ""}${lost ? `。另有 ${lost} 個名稱地圖上查不到` : ""}</span>`
     : `<br><span class="dim">這些名稱在街道地圖資料裡都找不到，只能標出整個鄉鎮市區</span>`);
-  $("glist").innerHTML = `<table>${hits.slice(0, 120).map(h => `<tr${h.at ? ` data-z="${esc(h.at)}"` : ""}>${full ? "" : `<td>${h.zip}</td>`}<td>${esc(h.road)} <span class="dim">${esc(h.scope)}${h.at ? "" : "・未標出"}</span>${h.bulk ? `<br><span style="color:var(--red)">${esc(h.bulk)}</span>` : ""}${/按址/.test(h.note) ? `<br><span class="dim">不按址投遞</span>` : ""}</td></tr>`).join("")}</table>${hits.length > 120 ? `<p class="dim">只列前 120 筆，再輸入一碼可以縮小。</p>` : ""}`;
+  $("glist").innerHTML = `<table>${hits.slice(0, 120).map(h => `<tr${h.at ? ` data-z="${esc(h.at)}"` : ""}>${full ? "" : `<td>${h.zip}</td>`}<td>${esc(h.road)} <span class="dim">${esc(h.scope)}${!h.at ? "・未標出" : S.get(h.at).guess ? "・大略位置" : ""}</span>${h.bulk ? `<br><span style="color:var(--red)">${esc(h.bulk)}</span>` : ""}${/按址/.test(h.note) ? `<br><span class="dim">不按址投遞</span>` : ""}</td></tr>`).join("")}</table>${hits.length > 120 ? `<p class="dim">只列前 120 筆，再輸入一碼可以縮小。</p>` : ""}`;
   fly(B || box);
 }
 // 街道：每個前三碼一個檔
 const streetMemo = {};
-const streets = z => (streetMemo[z] ??= get(`streets/${z}.json`).then(rows => new Map(rows.map(([area3, name, L0]) => {
+const streets = z => (streetMemo[z] ??= get(`streets/${z}.json`).then(rows => new Map(rows.map(([area3, name, L0, guess]) => {
   const L1 = L0.map(q => { let y = 0, x = 0; const o = []; for (let i = 0; i < q.length; i += 2) o.push([(y += q[i]) / 1e5, (x += q[i + 1]) / 1e5]); return o; });
   const lines = L1.filter(l => l.length > 1), b = L.latLngBounds(L1.flat());
   const long = l => l.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0);
   const big = lines.map(l => [long(l), l]).sort((p, q) => q[0] - p[0])[0];
-  return [area3 + name, { name, lines, point: lines.length ? null : L1[0][0], b, len: big ? big[0] : 0, mid: L.latLng(big ? big[1][big[1].length >> 1] : L1[0][0]) }];
+  return [area3 + name, { name, guess: !!guess, lines, point: lines.length ? null : L1[0][0], b, len: big ? big[0] : 0, mid: L.latLng(big ? big[1][big[1].length >> 1] : L1[0][0]) }];
 }))).catch(e => { delete streetMemo[z]; if (e.message === "404") return new Map(); throw e; }));
 $("glist").onclick = async e => { const t = e.target.closest("[data-z]"); if (t) { const g = (await streets(code.slice(0, 3))).get(t.dataset.z); if (g) { gLast = ""; gm.flyToBounds(g.b.pad(.2), { duration: .6, maxZoom: 17, paddingTopLeft: [18, $("gcard").offsetHeight + 16], paddingBottomRight: [18, 24] }); } } };
 const press = d => { if (G && code.length < sys() && count(code + d).some(Boolean)) { code += d; drawGame(); } };

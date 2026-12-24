@@ -19,9 +19,17 @@ jobs:
         run: scripts/update.sh
       - name: 街道（OpenStreetMap，Geofabrik 台灣每日檔）
         run: |
-          pip install --break-system-packages -q osmium shapely numpy
+          pip install --break-system-packages -q osmium shapely numpy pyproj
           curl -fsSL --retry 3 -o /tmp/taiwan.osm.pbf https://download.geofabrik.de/asia/taiwan-latest.osm.pbf
-          python3 scripts/build_streets.py /tmp/taiwan.osm.pbf
+          # 內政部「臺灣地區地名資料」聚落類、街道類
+          for id in 53677 53685; do
+            curl -fsSL --retry 3 "https://data.gov.tw/api/v2/rest/dataset/$id" -o /tmp/$id.json
+            url=$(python3 -c "import json,re;print(re.search(r'\"resourceDownloadUrl\":\s*\"([^\"]+)', json.dumps(json.load(open('/tmp/$id.json'))))[1])")
+            curl -fsSL --retry 3 "$url" -o /tmp/$id.csv
+            head -c 300 /tmp/$id.csv; echo
+          done
+          (cd /tmp && npm pack -s taiwan-atlas@2021.9.20 && tar xzf taiwan-atlas-*.tgz package/villages-10t.json)
+          python3 scripts/build_streets.py /tmp/taiwan.osm.pbf --places /tmp/53677.csv /tmp/53685.csv --villages /tmp/package/villages-10t.json
       - name: 提交有變動的資料
         run: |
           git add data
