@@ -29,7 +29,7 @@ for (const [city, slug] of index.cities)
       texts.forEach((text, old) => {
         for (const item of text ? text.split(";") : []) {
           rules++;
-          const zip = item.slice(0, item.indexOf(":")), scope = item.slice(item.indexOf(":") + 1).split("|")[0];
+          const zip = item.slice(0, item.indexOf(":")), scope = item.slice(item.indexOf(":") + 1).split(/[|^]/)[0];
           const R = parseScope(scope);
           if (!R) { unparsed.push(scope); continue; }
           const door = sample(R), h = matchScope(R, parseTail(door));

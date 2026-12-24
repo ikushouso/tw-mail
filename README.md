@@ -27,10 +27,10 @@ GitHub Actions 每月自動執行 `scripts/update.sh`，資料有變才提交。
 | 英文地址 | 中華郵政路街中英對照 113/01 版，用 [menpai](https://github.com/sean1093/menpai)（MIT） |
 | 郵筒 | 中華郵政[信筒（箱）設置地點](https://data.gov.tw/dataset/7964)，經 [js-taiwan-mailboxes-map](https://github.com/henryleeworld/js-taiwan-mailboxes-map) 整理 |
 | 行政區界 | 內政部，經 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT）整理 |
-| 街道底圖 | © OpenStreetMap 貢獻者 |
+| 街道底圖、街道線形、地名位置 | © OpenStreetMap 貢獻者（ODbL），`data/streets/` 由 Geofabrik 台灣檔抽取 |
 
 - 郵筒的更新速度取決於整理者，新設或撤除的郵筒可能還沒反映。
-- 官方沒有公布每個 3+3 投遞段的地理範圍，所以「縮區號」第 4 碼起以郵筒位置和路段清單表示，不是精確邊界。
+- 官方沒有公布每個 3+3 投遞段的地理範圍，所以「縮區號」是把該區號涵蓋的街道描出來：實線是整條路，虛線是只有部分門牌。OpenStreetMap 沒有的路名或地名無法標出。
 - 不在英譯對照表的路名會用拼音推測，畫面上會標示。
 
 玩法靈感：inuro 的 [しぼれ！郵便番号](https://zipcode.inuro.dev/)。本專案不是中華郵政官方服務。程式碼採 MIT 授權。

@@ -118,9 +118,10 @@ export function matchScope(R, addr) {
   return { score, needFloor };
 }
 
-const split = t => (t ? t.split(";") : []).map(x => {
-  const i = x.indexOf(":"), [sc, bulk] = x.slice(i + 1).split("|");
-  return { zip: x.slice(0, i), scope: sc, bulk: bulk || "" };
+export const split = t => (t ? t.split(";") : []).map(x => {
+  // 「範圍|專用碼名稱」或「範圍^郵局備註」
+  const [, zip, scope, k, t] = x.match(/^(\d+):([^|^]*)([|^]?)(.*)$/);
+  return { zip, scope, bulk: k === "|" ? t : "", note: k === "^" ? t : "" };
 });
 
 /** 在一條路的規則裡挑郵遞區號。main 可能為 null，others 是其他可能。 */

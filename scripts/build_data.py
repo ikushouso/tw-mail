@@ -28,8 +28,10 @@ def road_key(s):
     s = unicodedata.normalize("NFKC", s).replace(" ", "").replace("臺", "台")
     return re.sub(r"([一二三四五六七八九十]+)段", lambda m: f"{cn(m[1])}段", s)
 
+NOTE = re.compile("按址|混投|協投|專投|投遞[段區股南]|轉址")  # 郵局內部備註，不是機關大樓
+
 def scope(s):
-    return unicodedata.normalize("NFKC", s).replace(" ", "").replace(";", ",").replace("|", "/")
+    return unicodedata.normalize("NFKC", s).replace(" ", "").replace(";", ",").replace("|", "/").replace("^", "")
 
 def rows(path, data):
     path.write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in data) + "\n]\n", encoding="utf-8")
@@ -45,7 +47,7 @@ if A.zip6:
             continue
         zip3.setdefault((city, area), collections.Counter())[z[:3]] += 1
         name = road_key(road + (sec if sec != "0" else ""))
-        t = z + ":" + scope(sc) + ("|" + scope(bulk) if bulk else "")
+        t = z + ":" + scope(sc) + (("^" if NOTE.search(bulk) else "|") + scope(bulk) if bulk else "")
         L = db[city][area][name][0]
         if t not in L:
             L.append(t)
