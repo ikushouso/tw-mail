@@ -1,0 +1,1 @@
+{"type":"module","private":true,"name":"tw-mail-helper","version":"1.0.0","scripts":{"test":"node test/test.js","start":"npx serve ."}}
