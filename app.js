@@ -219,7 +219,7 @@ async function initGame() {
 function paint() {
   const dk = dark(), deep = code.length >= 3 && tileOK;
   for (const t of gT) gshape[t.key].setStyle(hitSet.has(t.key)
-    ? { weight: 1.2, color: dk ? "#4fb988" : "#3aa377", fillColor: dk ? "#1f5a40" : "#bfead5", fillOpacity: deep ? .4 : code ? .9 : .5 }
+    ? { weight: 1.2, color: dk ? "#4fb988" : "#3aa377", fillColor: dk ? "#1f5a40" : "#bfead5", fillOpacity: code.length > 3 ? .3 : deep ? .4 : code ? .9 : .5 }
     : { weight: .7, color: dk ? "#2b3832" : "#d3dcd7", fillColor: dk ? "#151c19" : "#ffffff", fillOpacity: deep ? .1 : 1 });
 }
 // 地名標籤：會重疊的就不放
@@ -296,7 +296,7 @@ async function drawGame() {
   if (tags.length) labs = tags.sort((x, y) => y[2] - x[2]);
   const lost = new Set(hits.filter(h => !h.at).map(h => h.road)).size;
   $("say").insertAdjacentHTML("beforeend", draw.size
-    ? `<br><span class="dim">${[...draw.values()].some(v => !v) ? "實線是整條路，虛線是只有部分門牌" : "地圖上描出的就是這個區號的範圍"}${lost ? `。有 ${lost} 個名稱地圖資料裡沒有` : ""}</span>`
+    ? `<br><span class="dim">${[...draw.values()].some(v => !v) ? "實線是整條，虛線是只有部分門牌" : "線是街道"}${[...draw.keys()].some(k => S.get(k).point) ? "，圓點是地名的大概位置" : ""}${lost ? `。另有 ${lost} 個名稱地圖上查不到` : ""}</span>`
     : `<br><span class="dim">這些名稱在街道地圖資料裡都找不到，只能標出整個鄉鎮市區</span>`);
   $("glist").innerHTML = `<table>${hits.slice(0, 120).map(h => `<tr${h.at ? ` data-z="${esc(h.at)}"` : ""}>${full ? "" : `<td>${h.zip}</td>`}<td>${esc(h.road)} <span class="dim">${esc(h.scope)}${h.at ? "" : "・未標出"}</span>${h.bulk ? `<br><span style="color:var(--red)">${esc(h.bulk)}</span>` : ""}${/按址/.test(h.note) ? `<br><span class="dim">不按址投遞</span>` : ""}</td></tr>`).join("")}</table>${hits.length > 120 ? `<p class="dim">只列前 120 筆，再輸入一碼可以縮小。</p>` : ""}`;
   fly(B || box);
