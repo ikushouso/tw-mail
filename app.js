@@ -93,7 +93,7 @@ document.addEventListener("click", async e => {
   if (g) { const [c, a, ll] = g.dataset.go.split("|"); setFilter(c, a); if (ll) map.setView(ll.split(","), 17); }
   else {
     const ll = p.dataset.at.split(",").map(Number), m = M.find(x => x[0] === ll[0] && x[1] === ll[1]);
-    $("boxl").classList.remove("open"); map.invalidateSize({ pan: false });
+    lb.style.transition = "none"; setSheet(false); fitMap(); lb.style.transition = "";
     map.setView(ll, Math.max(map.getZoom(), 17), { animate: false });
     if (m) { if (!shown.includes(m)) setFilter("", ""); openAt(m); }
   }
@@ -212,7 +212,48 @@ function drawList() {
 }
 $("kinds").onclick = e => { const b = e.target.closest("[data-k]"); if (!b || !M.length) return; show[b.dataset.k] = !show[b.dataset.k]; chipsOn(); filter(false); };
 $("mf").onclick = () => { const h = ($("fbox").hidden = !$("fbox").hidden); $("mf").setAttribute("aria-expanded", !h); };
-$("lt").onclick = () => { const o = $("boxl").classList.toggle("open"); $("lt").setAttribute("aria-expanded", o); };
+// 下方清單：點標題開關，也能用手指拖。清單捲到最上面再往下拉就會關。
+const sheet = $("boxl"), lb = $("lb");
+const fitMap = () => map?.invalidateSize({ pan: false });
+function setSheet(open) {
+  lb.style.height = ""; sheet.classList.remove("drag"); sheet.classList.toggle("open", open);
+  $("lt").setAttribute("aria-expanded", open);
+  if (!open) lb.scrollTop = 0;
+  setTimeout(fitMap, 280);
+}
+let pull = null, pulledAt = 0;
+sheet.addEventListener("touchstart", e => {
+  pull = null;
+  if (e.touches.length > 1 || innerWidth >= 900) return;
+  const head = $("lt").contains(e.target);
+  if (!head && lb.scrollTop > 0) return;
+  pull = { y: e.touches[0].clientY, x: e.touches[0].clientX, head, h: lb.offsetHeight, on: false, v: 0, last: e.touches[0].clientY, t: e.timeStamp };
+}, { passive: true });
+sheet.addEventListener("touchmove", e => {
+  if (!pull) return;
+  const { clientX: x, clientY: y } = e.touches[0], dy = y - pull.y;
+  if (!pull.on) {
+    if (Math.abs(dy) < 6) return;
+    if (Math.abs(x - pull.x) > Math.abs(dy) || (!pull.head && dy < 0)) { pull = null; return; } // 橫滑，或往上捲清單
+    pull.on = true; pull.y = y; sheet.classList.add("drag");
+  }
+  if (e.cancelable) e.preventDefault();
+  const dt = e.timeStamp - pull.t;
+  if (dt > 0) pull.v = .6 * ((y - pull.last) / dt) + .4 * pull.v;
+  pull.last = y; pull.t = e.timeStamp;
+  lb.style.height = Math.max(0, Math.min(innerHeight * .42, pull.h - (y - pull.y))) + "px";
+}, { passive: false });
+const drop = e => {
+  const p = pull; pull = null;
+  if (!p?.on) return;
+  pulledAt = Date.now();
+  const h = lb.offsetHeight, full = innerHeight * .42, v = e.timeStamp - p.t > 90 ? 0 : p.v;
+  const open = v > .35 ? false : v < -.35 ? true : p.h > full / 2 ? h > full * .7 : h > full * .3;
+  sheet.classList.remove("drag"); void lb.offsetHeight; // 從放手的高度接著動畫
+  setSheet(open);
+};
+sheet.addEventListener("touchend", drop); sheet.addEventListener("touchcancel", drop);
+$("lt").onclick = () => { if (Date.now() - pulledAt > 400) setSheet(!sheet.classList.contains("open")); };
 $("mc").onchange = () => { me = null; cityChanged(); filter(); };
 $("ma").onchange = () => { me = null; filter(); };
 let mqT; $("mq").oninput = () => { clearTimeout(mqT); mqT = setTimeout(() => M.length && filter(), 350); };
