@@ -1,4 +1,4 @@
-import { lookup, split } from "./engine.js?v=b01a156042";
+import { lookup, split } from "./engine.js?v=1c29b14600";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const memo = {};
@@ -124,7 +124,7 @@ const dark = () => getComputedStyle(document.body).colorScheme === "dark" || doc
 // 縮小或飛行途中，畫布一旦蓋不滿畫面（或放大太多而模糊）就立刻重畫
 function keepDrawn(m, rd) {
   m.on("zoom", () => {
-    if (!rd._bounds || m._animatingZoom || m.getContainer().classList.contains("flying")) return;
+    if (!rd._drawFirst || !rd._bounds || m._animatingZoom || m.getContainer().classList.contains("flying")) return;
     const k = m.getZoomScale(m.getZoom(), rd._zoom), half = m.getSize().divideBy(2), z = m.getZoom();
     // 畫布目前在畫面上的範圍
     const c = m.project(m.getCenter(), z), d = m.project(rd._center, z), size = rd._bounds.getSize().multiplyBy(k / 2);
@@ -159,12 +159,14 @@ async function initMap() {
   M = [...boxes, ...offices];
   land = L.layerGroup(T.map(t => L.polygon(t.poly, { interactive: false, smoothFactor: .5 })));
   if (!map.tiled) land.addTo(map);
-  dots = L.layerGroup().addTo(map); pins = L.layerGroup().addTo(map);
+  dots = new Dots().addTo(map); pins = L.layerGroup().addTo(map);
   paintMap();
   $("mc").innerHTML = `<option value="">全部縣市</option>` + idx.cities.map(c => `<option>${esc(c[0])}</option>`).join("");
   cityChanged(); filter(false);
   map.on("moveend", () => { drawPins(); drawList(); });
-  map.on("zoomend", resize);
+  map.on("zoom", () => { if (near !== (near = map.getZoom() >= PIN)) drawPins(); }); // 捏放途中就換成圖案
+  map.on("click", e => { const m = dots.at(e.containerPoint); if (m) map.getZoom() < 12 ? map.setView([m[0], m[1]], 14) : openAt(m); });
+  map.on("mousemove", e => { map.getContainer().style.cursor = dots.at(e.containerPoint) ? "pointer" : ""; });
   keepDrawn(map, map.options.renderer);
   if (!framed && navigator.geolocation) $("near").hidden = false;
 }
@@ -176,16 +178,76 @@ function cityChanged(a = "") {
   $("ma").disabled = !c; $("ma").value = a;
 }
 
-// 遠看是小點，拉近變大，再近換成郵筒、郵局圖案
+// 遠看是小點，拉近變大，再近換成郵筒、郵局圖案。
+// 小點畫在自己的畫布上：捏放、雙擊、飛行途中，每一格都照當下的比例重畫，大小跟著慢慢變，不等放手。
 const PIN = 16;
-let dots, pins, shown = [], lost = [], circles = [];
-const radius = () => { const z = map.getZoom(); return z <= 8 ? 1 : z <= 11 ? 2 : z <= 13 ? 3 : z <= 14 ? 5 : 6; };
-function resize() {
-  const near = map.getZoom() >= PIN;
-  near ? dots.remove() : dots.addTo(map);
-  if (!near) { const r = radius(), w = r < 3 ? 0 : 1; for (const c of circles) { c.setRadius(r + (c.m[2] === "局" && r > 2 ? 1 : 0)); if (c.options.weight !== w) c.setStyle({ weight: w }); } }
-  drawPins();
-}
+let dots, pins, shown = [], lost = [], near = false;
+const SIZE = [[8, 1], [9, 1.7], [11, 2.1], [12, 2.6], [13, 3.2], [14, 4.8], [15, 6], [16, 7]]; // [縮放, 半徑]，中間按比例
+const radius = z => { const i = SIZE.findIndex(s => s[0] > z); if (i < 1) return i ? 7 : 1; const [a, r] = SIZE[i - 1], [b, q] = SIZE[i]; return r + (q - r) * (z - a) / (b - a); };
+const unit = x => Math.max(0, Math.min(1, x));
+const Dots = L.Layer.extend({
+  onAdd(m) {
+    const pane = m.getPane("dots") || m.createPane("dots"); pane.style.zIndex = 450;
+    this.c = L.DomUtil.create("canvas", "", pane); this.list ??= []; this.stamps = {}; this.draw();
+  },
+  onRemove() { this.c.remove(); this.run = null; },
+  getEvents() { return { move: this.draw, resize: this.draw, zoomanim: this.glide }; },
+  set(L1) { // 後面的畫在上面
+    this.list = L1.map(m => { const p = L.CRS.EPSG3857.latLngToPoint(L.latLng(m[0], m[1]), 0); return { x: p.x, y: p.y, k: group3(m), m }; });
+    if (this._map) this.draw();
+  },
+  // 畫面座標 = 世界座標 × 倍率 + 位移：[倍率, 位移 x, 位移 y]
+  now() { const m = this._map, o = m.layerPointToContainerPoint(m.getPixelOrigin().multiplyBy(-1)); return [2 ** m.getZoom(), o.x, o.y]; },
+  draw() { if (!this._map._animatingZoom) { this.run = null; this.paint(this.now()); } },
+  glide(ev) { // 和底圖的縮放動畫同步：0.25 秒，cubic-bezier(0,0,.25,1)
+    const m = this._map, a = this.now(), h = m.getSize().divideBy(2), p = m.project(ev.center, ev.zoom), b = [2 ** ev.zoom, h.x - p.x, h.y - p.y], t0 = performance.now(), run = (this.run = {});
+    const step = () => {
+      if (this.run !== run || !this._map) return;
+      const t = Math.min(1, (performance.now() - t0) / 250);
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 14; i++) { const s = (lo + hi) / 2; s * s * (.75 + .25 * s) < t ? (lo = s) : (hi = s); }
+      const e = hi * hi * (3 - 2 * hi);
+      this.paint(a.map((v, i) => v + (b[i] - v) * e));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    step();
+  },
+  paint([k, ox, oy]) { // 全台近七千點，直接寫像素，手機上每一格也只要幾毫秒
+    const m = this._map, c = this.c, g = c.getContext("2d"), { x: w, y: h } = m.getSize(), z = Math.log2(k), far = z < PIN;
+    const d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4e6 / (w * h || 1))), W = Math.round(w * d), H = Math.round(h * d);
+    if (!W || !H) return;
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = w + "px"; c.style.height = h + "px"; this.img = null; }
+    L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+    if (!far) { if (this.img) { g.clearRect(0, 0, W, H); this.img = null; } return; }
+    this.img ??= g.createImageData(W, H);
+    const px = new Uint32Array(this.img.data.buffer), S = {}; px.fill(0);
+    for (const t of ["普", "限", "局"]) S[t] = this.stamp(t, radius(z), d);
+    for (const p of this.list) {
+      const { n, a } = S[p.k], x = Math.round((p.x * k + ox) * d) - n, y = Math.round((p.y * k + oy) * d) - n, e = 2 * n;
+      if (x <= -e || y <= -e || x >= W || y >= H) continue;
+      for (let j = Math.max(0, -y), je = Math.min(e, H - y); j < je; j++) for (let i = Math.max(0, -x), ie = Math.min(e, W - x), o = (y + j) * W + x, q = j * e; i < ie; i++) {
+        const v = a[q + i], t = v >>> 24;
+        if (t > 170 || t > px[o + i] >>> 24) px[o + i] = v;
+      }
+    }
+    g.putImageData(this.img, 0, 0);
+  },
+  stamp(t, r, d) { // 每種顏色先畫好一顆，再蓋章
+    const s = (this.stamps[t] ??= { g: document.createElement("canvas").getContext("2d", { willReadFrequently: true }) });
+    if (s.r === r && s.d === d) return s;
+    const { g } = s, R = r + (t === "局" ? unit(r - 2.2) : 0), edge = unit((r - 2.4) / .8), n = Math.ceil((R + 1) * d);
+    g.canvas.width = g.canvas.height = 2 * n; g.setTransform(d, 0, 0, d, n, n);
+    g.beginPath(); g.arc(0, 0, R, 0, 7); g.globalAlpha = .9; g.fillStyle = COLOR[t]; g.fill();
+    if (edge) { g.globalAlpha = 1; g.lineWidth = edge; g.strokeStyle = "#fff"; g.stroke(); }
+    return Object.assign(s, { r, d, n, a: new Uint32Array(g.getImageData(0, 0, 2 * n, 2 * n).data.buffer) });
+  },
+  at(p) { // 點到哪一顆：最近的那顆，手指可以差一點
+    if (this._map.getZoom() >= PIN) return null;
+    const [k, ox, oy] = this.now(); let hit = null, best = (radius(Math.log2(k)) + 9) ** 2;
+    for (const q of this.list) { const e = (q.x * k + ox - p.x) ** 2 + (q.y * k + oy - p.y) ** 2; if (e <= best) { best = e; hit = q.m; } }
+    return hit;
+  }
+});
 function drawPins() {
   pins.clearLayers();
   if (map.getZoom() < PIN) return;
@@ -208,14 +270,9 @@ function filter(move = true) {
   const c = $("mc").value, a = $("ma").value, q = plain($("mq").value.trim());
   const ok = M.filter(m => show[group3(m)] && (!c || m[3] === c) && (!a || m[4] === a) && (!q || plain(m[3] + m[4] + m[6] + m[5]).includes(q)));
   shown = ok.filter(m => !m[8]); lost = ok.filter(m => m[8]);
-  dots.clearLayers();
   // 普通 → 限時 → 郵局，重要的畫在上面
-  circles = [...shown].sort((x, y) => "普限局".indexOf(group3(x)) - "普限局".indexOf(group3(y))).map(m => {
-    const k = L.circleMarker([m[0], m[1]], { radius: 2, weight: 0, color: "#fff", fillColor: COLOR[m[2]], fillOpacity: .9, bubblingMouseEvents: false });
-    k.m = m; k.on("click", () => { if (map.getZoom() < 12) map.setView(k.getLatLng(), 14); else openAt(m); }).addTo(dots);
-    return k;
-  });
-  resize();
+  dots.set([...shown].sort((x, y) => "普限局".indexOf(group3(x)) - "普限局".indexOf(group3(y))));
+  drawPins();
   $("mn").textContent = ok.length ? `符合 ${shown.length.toLocaleString()} 處${lost.length ? `，另有 ${lost.length} 處座標有誤，沒畫在地圖上` : ""}` : "沒有符合的，換個條件試試";
   $("mf").classList.toggle("on", !!c);
   if (move && shown.length) map.fitBounds(L.latLngBounds(shown.map(m => [m[0], m[1]])).pad(.03), { maxZoom: 17, paddingTopLeft: [10, 110], paddingBottomRight: [10, 20] });
@@ -297,7 +354,7 @@ function flyHome(ll) {
   me = ll; putDot(ll); map.closePopup();
   const z = Math.max(map.getZoom(), 16);
   if (calm.matches) { map.setView(ll, z); return; }
-  // 飛行途中先淡掉小點，到了再出現
+  // 飛行途中先淡掉行政區圖形（小點自己會跟著變）
   const box = map.getContainer(), end = () => box.classList.remove("flying");
   if (z - map.getZoom() > 1) box.classList.add("flying");
   map.once("moveend", end); setTimeout(end, 3500);
@@ -529,7 +586,7 @@ if ("serviceWorker" in navigator && !framed) navigator.serviceWorker.register("s
 
 // ---------- 自動更新 ----------
 // 打開或切回來時比對版本，有新版就重新載入。輸入的地址與區號都會保留。
-const VERSION = "b01a156042";
+const VERSION = "1c29b14600";
 async function checkVersion() {
   if (framed || document.hidden) return;
   try {
