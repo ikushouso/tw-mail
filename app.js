@@ -285,15 +285,15 @@ async function drawGame() {
   hits.sort((x, y) => x.zip - y.zip);
   const draw = new Map();
   for (const h of hits) if (h.at) draw.set(h.at, draw.get(h.at) || h.full);
-  let B = null; const names = [];
+  let B = null; const tags = [];
   for (const [at, whole] of [...draw].sort((x, y) => x[1] - y[1])) {
     const g = S.get(at), c = dk ? "#62cf9b" : "#0b7a4e";
     if (g.lines.length) L.polyline(g.lines, { weight: whole ? 4.5 : 3.5, color: c, opacity: whole ? .9 : .75, dashArray: whole ? null : "2 7", interactive: false }).addTo(gdots);
     if (g.point) L.circleMarker(g.point, { radius: 6, color: dk ? "#121715" : "#fff", weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(gdots);
     B = B ? B.extend(g.b) : L.latLngBounds(g.b.getSouthWest(), g.b.getNorthEast());
-    names.push([g.mid, g.name, g.len]);
+    tags.push([g.mid, g.name, g.len]);
   }
-  if (names.length) labs = names.sort((x, y) => y[2] - x[2]);
+  if (tags.length) labs = tags.sort((x, y) => y[2] - x[2]);
   const lost = new Set(hits.filter(h => !h.at).map(h => h.road)).size;
   $("say").insertAdjacentHTML("beforeend", draw.size
     ? `<br><span class="dim">${[...draw.values()].some(v => !v) ? "實線是整條路，虛線是只有部分門牌" : "地圖上描出的就是這個區號的範圍"}${lost ? `。有 ${lost} 個名稱地圖資料裡沒有` : ""}</span>`
