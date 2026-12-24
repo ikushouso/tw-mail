@@ -105,12 +105,18 @@ const towns = () => (townsP ??= get("towns.json").then(T => {
   const { scale: [sx, sy], translate: [tx, ty] } = T.transform;
   const arcs = T.arcs.map(a => { let x = 0, y = 0; return a.map(([dx, dy]) => [(y += dy) * sy + ty, (x += dx) * sx + tx]); });
   const ring = r => r.flatMap((i, n) => { const a = i < 0 ? [...arcs[~i]].reverse() : arcs[i]; return n ? a.slice(1) : a; });
-  return T.towns.map(t => {
+  // 每段線屬於哪些縣市：只有一邊是海岸，兩邊不同縣市是縣界
+  const side = arcs.map(() => []);
+  for (const t of T.towns) for (const i of t.arcs.flat(2)) side[i < 0 ? ~i : i].push(t.n[0]);
+  const out = T.towns.map(t => {
     const poly = (t.type === "Polygon" ? [t.arcs] : t.arcs).map(p => p.map(ring));
     // 標籤放在最大一塊的中心
     const big = poly.map(p => L.latLngBounds(p[0])).sort((a, b) => area(b) - area(a))[0];
     return { key: t.n.join("/"), city: t.n[0], name: t.n[1], poly, big };
   });
+  out.coast = arcs.filter((_, i) => side[i].length === 1);
+  out.county = arcs.filter((_, i) => side[i].length > 1 && side[i][0] !== side[i][1]);
+  return out;
 }).catch(e => { townsP = null; throw e; }));
 const area = b => (b.getNorth() - b.getSouth()) * (b.getEast() - b.getWest());
 const dark = () => getComputedStyle(document.body).colorScheme === "dark" || document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
@@ -312,7 +318,7 @@ $("theme").onclick = () => {
 };
 
 // ---------- 縮區號 ----------
-let gtile, tileOK = false, glab, labs = [], hitSet = new Set(), gm, gshape, gdots, code = "", G, gT, gLast = "";
+let gcoast, gcounty, gtile, tileOK = false, glab, labs = [], hitSet = new Set(), gm, gshape, gdots, code = "", G, gT, gLast = "";
 const sys = () => +$("gsys").value;
 const chunk = (s, n) => s.match(new RegExp(`.{${n}}`, "g")) || [];
 function zipsOf(r) { const n = sys() - 3, i = n === 3 ? 2 : 4; return [chunk(r[i], n), chunk(r[i + 1], n)]; }
@@ -335,18 +341,31 @@ async function initGame() {
   [G, gT] = await Promise.all([get("codes.json"), towns(), get("index.json")]);
   gshape = {};
   for (const t of gT) gshape[t.key] = L.polygon(t.poly, { smoothFactor: .5 }).addTo(gm).on("click", () => {
-    const z = G.find(r => r[1].includes(t.key))?.[0]; // 點地圖直接跳到那一區
-    if (z && !code.startsWith(z)) { rolling = null; code = z; drawGame(); }
+    const z = G.find(r => r[1].includes(t.key))?.[0]; // 點地圖也能縮
+    if (!z || code.startsWith(z)) return;
+    rolling = null; // 每點一次多縮一碼；點到範圍外就換到那邊同樣的層級
+    code = z.slice(0, z.startsWith(code) ? code.length + 1 : Math.min(code.length, 3)); drawGame();
   });
+  gcounty = L.polyline(gT.county, { interactive: false, smoothFactor: .5 });
+  gcoast = L.polyline(gT.coast, { interactive: false, smoothFactor: .5 });
   gdots = L.layerGroup().addTo(gm); glab = L.layerGroup().addTo(gm);
   while (code && !count(code).some(Boolean)) code = code.slice(0, -1);
   drawGame();
 }
 function paint() {
-  const dk = dark(), deep = code.length >= 3 && tileOK;
-  for (const t of gT) gshape[t.key].setStyle(hitSet.has(t.key)
-    ? { weight: 1.2, color: dk ? "#4fb988" : "#3aa377", fillColor: dk ? "#1f5a40" : "#bfead5", fillOpacity: code.length > 3 ? .3 : deep ? .4 : code ? .9 : .5 }
-    : { weight: .7, color: dk ? "#2b3832" : "#d3dcd7", fillColor: dk ? "#151c19" : "#ffffff", fillOpacity: deep ? .1 : 1 });
+  // 沒輸入：只有輪廓；1 碼：縣市界；2 碼起：鄉鎮市區界
+  const dk = dark(), lv = Math.min(code.length, 3), deep = lv === 3 && tileOK;
+  const on = lv ? (dk ? "#1f5a40" : "#bfead5") : dk ? "#1a3a2b" : "#e3f4eb", off = dk ? "#151c19" : "#ffffff";
+  for (const t of gT) {
+    const hit = hitSet.has(t.key), fill = hit ? on : off;
+    gshape[t.key].setStyle(lv < 2 ? { weight: 1, color: fill, fillColor: fill, fillOpacity: 1 } // 邊線同底色，看不出鄉鎮
+      : hit ? { weight: 1.2, color: dk ? "#4fb988" : "#3aa377", fillColor: on, fillOpacity: code.length > 3 ? .3 : deep ? .4 : .9 }
+      : { weight: .7, color: dk ? "#2b3832" : "#d3dcd7", fillColor: off, fillOpacity: deep ? .1 : 1 });
+  }
+  gcounty.setStyle({ weight: lv === 1 ? 1.2 : 1.4, color: dk ? "#4d6b5d" : "#8fb3a2" });
+  gcoast.setStyle({ weight: 1.2, color: dk ? "#4d6b5d" : "#8fb3a2" });
+  lv === 1 || lv === 2 ? gcounty.addTo(gm) : gcounty.remove();
+  lv < 3 ? gcoast.addTo(gm) : gcoast.remove();
 }
 // 地名標籤：會重疊的就不放
 function gnames() {
@@ -383,9 +402,11 @@ async function drawGame() {
   let box = null;
   const hitT = gT.filter(t => on.has(t.key));
   for (const t of hitT) { const bb = code.length === 3 || rows.length === 1 ? gshape[t.key].getBounds() : t.big; box = box ? box.extend(bb) : L.latLngBounds(bb.getSouthWest(), bb.getNorthEast()); }
-  // 範圍大標縣市，範圍小標鄉鎮市區
-  if (hitT.length > 60) { const c = {}; for (const t of hitT) if (!c[t.city] || area(t.big) > area(c[t.city].big)) c[t.city] = t; labs = Object.values(c).map(t => [t.big.getCenter(), t.city]); }
-  else labs = [...hitT].sort((x, y) => area(y.big) - area(x.big)).map(t => [t.big.getCenter(), t.name]);
+  if (code.length < 2) { // 縣市名放在該縣市符合範圍的中間；一開始不標
+    const c = {};
+    for (const t of code ? hitT : []) { const w = area(t.big), p = t.big.getCenter(), o = (c[t.city] ??= [0, 0, 0]); o[0] += p.lat * w; o[1] += p.lng * w; o[2] += w; }
+    labs = Object.entries(c).sort((x, y) => y[1][2] - x[1][2]).map(([n, [y, x, w]]) => [L.latLng(y / w, x / w), n]);
+  } else labs = [...hitT].sort((x, y) => area(y.big) - area(x.big)).map(t => [t.big.getCenter(), t.name]);
   gdots.clearLayers(); $("glist").innerHTML = "";
   gm.invalidateSize({ pan: false });
   const fly = (b, z = 16) => { if (gLast === (gLast = b.toBBoxString() + code.length)) gnames(); else gm.flyToBounds(b, { duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : .8, paddingTopLeft: [18, Math.min($("gcard").offsetHeight, gm.getSize().y * .44) + 20], paddingBottomRight: [18, 24], maxZoom: z }); };
